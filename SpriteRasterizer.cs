@@ -15,7 +15,7 @@ internal sealed class SpriteRasterizer
     private readonly WriteableBitmap bitmap;
     private readonly Point[] textureCoordinates;
     private readonly int[] source, pixels;
-    private Int32Rect coverage;
+    private Int32Rect coverage, pendingUpload;
 
     internal Point[] Vertices { get; }
     internal ImageDrawing Drawing { get; }
@@ -65,9 +65,19 @@ internal sealed class SpriteRasterizer
         }
 
         // Upload the old region too, clearing any pixels vacated by this pose.
-        UpdatedPixels = Union(previous, coverage);
-        if (!UpdatedPixels.IsEmpty)
-            bitmap.WritePixels(UpdatedPixels, pixels, width * 4, UpdatedPixels.X, UpdatedPixels.Y);
+        pendingUpload = Union(pendingUpload, Union(previous, coverage));
+        UpdatedPixels = Int32Rect.Empty;
+        if (pendingUpload.IsEmpty || !bitmap.TryLock(new Duration(TimeSpan.Zero))) return;
+        try
+        {
+            bitmap.WritePixels(pendingUpload, pixels, width * 4, pendingUpload.X, pendingUpload.Y);
+            UpdatedPixels = pendingUpload;
+            pendingUpload = Int32Rect.Empty;
+        }
+        finally
+        {
+            bitmap.Unlock();
+        }
     }
 
     internal bool Hit(Point point)

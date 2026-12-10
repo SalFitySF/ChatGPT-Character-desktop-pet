@@ -173,7 +173,6 @@ internal static class ChatStatus
 internal static class NativeMethods
 {
     private const uint MoveOnly = 0x0001 | 0x0004 | 0x0010 | 0x0200;
-    private const uint NoWindowPosChanging = 0x0400;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Point { public int X, Y; }
@@ -209,9 +208,9 @@ internal static class NativeMethods
 
     public static bool MoveWindow(nint handle, int x, int y, bool? sameMonitor = null)
     {
-        // Retain the notification that lets WPF synchronize a move that can also change the DPI.
-        uint flags = (sameMonitor ?? StaysOnCurrentMonitor(handle, x, y)) ? MoveOnly | NoWindowPosChanging : MoveOnly;
-        return SetWindowPos(handle, 0, x, y, 0, 0, flags);
+        // Let WM_WINDOWPOSCHANGING flush WPF's layered render target before moving the HWND,
+        // preventing async UpdateLayeredWindowEx presents from snapping the window backward.
+        return SetWindowPos(handle, 0, x, y, 0, 0, MoveOnly);
     }
 
     public static bool IsLeftButtonDown() => (GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 0x01 : 0x02) & 0x8000) != 0;
