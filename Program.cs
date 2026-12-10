@@ -42,7 +42,7 @@ internal sealed class PetSettings
             settings.filePath = file;
             settings.Scale = Math.Clamp(settings.Scale, .65, 1.65);
             settings.MenuOpacity = Math.Clamp(settings.MenuOpacity, .45, 1);
-            if (settings.FrameRate is not (0 or 60 or 120)) settings.FrameRate = 120;
+            if (settings.FrameRate is not (0 or 120)) settings.FrameRate = 120;
             return settings;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)

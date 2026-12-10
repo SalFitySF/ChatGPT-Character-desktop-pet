@@ -103,7 +103,6 @@ internal sealed class PetMenu : Window
             int frameRate = outgoing switch
             {
                 "120" => 120,
-                "60" => 60,
                 _ when string.Equals(outgoing, "Unlimited", StringComparison.OrdinalIgnoreCase) => 0,
                 _ => preferences.FrameRate
             };

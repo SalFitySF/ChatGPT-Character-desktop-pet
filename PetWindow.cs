@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Drawing = System.Drawing;
 
@@ -615,7 +616,7 @@ internal sealed class PetWindow : Window
         var stage = new ReboundStage(origin, windowSize, VisualTreeHelper.GetDpi(this), released);
         reboundStage = stage;
         SetReboundPosition(stage, released);
-        if (!NativeMethods.PlaceWindow(handle, origin, surfaceSize)) EndReboundStage();
+        if (!PlaceReboundFrame(origin, surfaceSize, released, stage.Dpi)) EndReboundStage();
     }
 
     private void SetReboundPosition(ReboundStage stage, Point position)
@@ -630,7 +631,28 @@ internal sealed class PetWindow : Window
         if (reboundStage is not { } stage) return;
         reboundStage = null;
         reboundOffset.X = reboundOffset.Y = 0;
-        NativeMethods.PlaceWindow(handle, stage.Position, stage.WindowSize);
+        Point destination = RoundPoint(stage.Position);
+        if (!PlaceReboundFrame(destination, stage.WindowSize, destination, stage.Dpi))
+            NativeMethods.PlaceWindow(handle, destination, stage.WindowSize);
+    }
+
+    private bool PlaceReboundFrame(Point origin, Size size, Point position, DpiScale dpi)
+    {
+        // Publish the current artwork together with the new native bounds. Moving first would
+        // let the compositor display the previous transparent buffer at the new position.
+        var visual = new DrawingVisual();
+        double scale = Math.Min(artView.Width / DragonArt.ArtWidth, artView.Height / DragonArt.ArtHeight);
+        using (var context = visual.RenderOpen())
+        {
+            context.PushTransform(new MatrixTransform(scale, 0, 0, scale,
+                7 + (position.X - origin.X) / dpi.DpiScaleX, 7 + (position.Y - origin.Y) / dpi.DpiScaleY));
+            context.DrawDrawing(art.CurrentDrawing);
+            context.Pop();
+        }
+        var frame = new RenderTargetBitmap((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        frame.Render(visual);
+        return LayeredFrame.Present(handle, origin, frame);
     }
 
     private void ScheduleSave()
