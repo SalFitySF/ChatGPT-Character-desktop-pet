@@ -190,22 +190,15 @@ internal sealed class PetWindow : Window
         TimeSpan current = rendering.RenderingTime;
         lastRenderingSignal = current;
         bool draw = framePacer.ShouldRender(current, settings.FrameRate);
-        if (!draw)
-        {
-            if (pressed is not null && NativeMethods.GetCursorPos(out var skippedCursor))
-            {
-                var skippedPoint = new Point(skippedCursor.X, skippedCursor.Y);
-                SampleDragExpression(skippedPoint);
-                queuedCursor = skippedPoint;
-            }
-            return;
-        }
+        if (!draw && pressed is null) return;
         double now = clock.Elapsed.TotalSeconds;
         bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
         var screenPoint = new Point(cursor.X, cursor.Y);
-        bool movedWindow = false;
-        if (hasCursor && pressed is not null) movedWindow |= TrackDrag(screenPoint);
-        else if (!motionQueued) movedWindow |= AdvanceRebound(now, deferMonitorChange: true);
+        bool syncedMove = false;
+        // Mouse dragging follows the compositor immediately even when an artwork frame is skipped.
+        if (hasCursor && pressed is not null) TrackDrag(screenPoint);
+        if (!draw) return;
+        if (pressed is null && !motionQueued) syncedMove |= AdvanceRebound(now, deferMonitorChange: true);
         double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
         lastFrame = current;
         if (refreshSurfaceScale)
@@ -224,7 +217,6 @@ internal sealed class PetWindow : Window
                 pendant.Close();
                 art.PendantLeftScreen(now);
             }
-            else movedWindow = true;
         }
         art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil);
         art.Advance(now, delta, pointer, pointerWind: hasCursor && pressed is null,
@@ -240,9 +232,9 @@ internal sealed class PetWindow : Window
                 oldCard.Close();
                 menu.SetRefreshLocked(false);
             }
-            else movedWindow = true;
+            else syncedMove = true;
         }
-        if (movedWindow) YieldRenderingToInput();
+        if (syncedMove) YieldRenderingToInput();
     }
 
     private void Tick(object? sender, EventArgs e)
@@ -467,19 +459,14 @@ internal sealed class PetWindow : Window
         long now = Stopwatch.GetTimestamp();
         if (now - lastMouseDragSample < Stopwatch.Frequency / 180) return;
         lastMouseDragSample = now;
-        if (NativeMethods.GetCursorPos(out var cursor))
-        {
-            var point = new Point(cursor.X, cursor.Y);
-            SampleDragExpression(point);
-            queuedCursor = point;
-        }
+        if (NativeMethods.GetCursorPos(out var cursor)) TrackDrag(new Point(cursor.X, cursor.Y));
     }
 
-    private bool TrackDrag(Point cursor)
+    private void TrackDrag(Point cursor)
     {
         SampleDragExpression(cursor);
         queuedCursor = cursor;
-        return !motionQueued && MoveDrag(cursor, deferMonitorChange: true);
+        if (!motionQueued) MoveDrag(cursor, deferMonitorChange: true);
     }
 
     private void SampleDragExpression(Point cursor)
@@ -499,8 +486,8 @@ internal sealed class PetWindow : Window
             try
             {
                 if (lifetime.IsCancellationRequested) return;
-                bool moved = pressed is not null ? MoveDrag(queuedCursor) : AdvanceRebound(clock.Elapsed.TotalSeconds);
-                if (moved) YieldRenderingToInput();
+                if (pressed is not null) MoveDrag(queuedCursor);
+                else if (AdvanceRebound(clock.Elapsed.TotalSeconds)) YieldRenderingToInput();
             }
             finally
             {
@@ -509,11 +496,11 @@ internal sealed class PetWindow : Window
         });
     }
 
-    private bool MoveDrag(Point cursor, bool deferMonitorChange = false)
+    private void MoveDrag(Point cursor, bool deferMonitorChange = false)
     {
-        if (pressed is not Point origin) return false;
+        if (pressed is not Point origin) return;
         Vector delta = cursor - origin;
-        if (!dragging && delta.Length < 6) return false;
+        if (!dragging && delta.Length < 6) return;
         if (!dragging)
         {
             if (menu.IsVisible) pinned = true;
@@ -521,9 +508,9 @@ internal sealed class PetWindow : Window
         }
         dragging = true;
         Point destination = RoundPoint(anchor + delta);
-        if (lastDragPosition == destination) return false;
+        if (lastDragPosition == destination) return;
         int revision = dpiRevision;
-        if (!TryMoveMotion(destination, deferMonitorChange)) return false;
+        if (!TryMoveMotion(destination, deferMonitorChange, synchronize: false)) return;
         lastDragPosition = destination;
         if (revision != dpiRevision)
         {
@@ -533,10 +520,9 @@ internal sealed class PetWindow : Window
             lastDragPosition = actual;
         }
         PositionMenu(deferMonitorChange);
-        return true;
     }
 
-    private bool TryMoveMotion(Point destination, bool deferMonitorChange)
+    private bool TryMoveMotion(Point destination, bool deferMonitorChange, bool synchronize)
     {
         bool sameMonitor = NativeMethods.StaysOnCurrentMonitor(handle, (int)destination.X, (int)destination.Y);
         if (deferMonitorChange && !sameMonitor)
@@ -544,7 +530,7 @@ internal sealed class PetWindow : Window
             QueueMotion();
             return false;
         }
-        Move(handle, destination, sameMonitor);
+        Move(handle, destination, sameMonitor, synchronize);
         return true;
     }
 
@@ -618,7 +604,7 @@ internal sealed class PetWindow : Window
         bool moved = false;
         if (destination != WindowOrigin())
         {
-            if (!TryMoveMotion(destination, deferMonitorChange)) return false;
+            if (!TryMoveMotion(destination, deferMonitorChange, synchronize: true)) return false;
             if (edgeRebound is null) return true;
             PositionMenu(deferMonitorChange);
             moved = true;
@@ -706,8 +692,8 @@ internal sealed class PetWindow : Window
         new(Math.Clamp(point.X, work.Left, Math.Max(work.Left, work.Right - size.Width)),
             Math.Clamp(point.Y, work.Top, Math.Max(work.Top, work.Bottom - size.Height)));
 
-    private static void Move(nint window, Point point, bool? sameMonitor = null) =>
-        NativeMethods.MoveWindow(window, (int)Math.Round(point.X), (int)Math.Round(point.Y), sameMonitor);
+    private static void Move(nint window, Point point, bool? sameMonitor = null, bool synchronize = false) =>
+        NativeMethods.MoveWindow(window, (int)Math.Round(point.X), (int)Math.Round(point.Y), sameMonitor, synchronize);
 
     private static Point RoundPoint(Point point) => new(Math.Round(point.X), Math.Round(point.Y));
 }

@@ -132,7 +132,7 @@ internal sealed class BodySkin
     private readonly int rowLength;
     private readonly Rect stage;
     private SpriteRasterizer rasterizer;
-    private double resolution = .55;
+    private double resolution = .375;
     internal DrawingGroup Drawing { get; } = new();
 
     internal BodySkin(RigArtwork.Plate plate)
@@ -158,7 +158,8 @@ internal sealed class BodySkin
     {
         // Keep extra samples at larger sizes without reallocating the texture for every slider step.
         double requested = Math.Min(1.25, pixelsPerSourceUnit * 1.25);
-        double next = requested <= .55 ? .55 : Math.Ceiling(requested * 8) / 8;
+        double previousLimit = requested <= .55 ? .55 : Math.Ceiling(requested * 8) / 8;
+        double next = SpriteRasterizer.DisplayResolution(pixelsPerSourceUnit, previousLimit);
         if (next == resolution) return;
         var resized = new SpriteRasterizer(plate, rest, rowLength, stage, next);
         rasterizer.Vertices.CopyTo(resized.Vertices, 0);

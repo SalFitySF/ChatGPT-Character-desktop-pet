@@ -69,6 +69,12 @@ internal sealed class ArticulatedTail
         Drawing = new DrawingGroup { Transform = root, Children = { surface.Drawing } };
     }
 
+    internal void SetDisplayScale(double pixelsPerArtworkUnit)
+    {
+        surface.SetDisplayScale(pixelsPerArtworkUnit);
+        if (Drawing.Children[0] != surface.Drawing) Drawing.Children[0] = surface.Drawing;
+    }
+
     internal void Pose(double time, double tuck, double flame, double happy)
     {
         double hold = Pulse(tuck, .12, .45, .93, 1.54);

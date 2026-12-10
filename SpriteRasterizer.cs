@@ -26,10 +26,25 @@ internal sealed class SpriteRasterizer
         this.rowLength = rowLength;
         this.resolution = resolution;
         var sprite = new FormatConvertedBitmap(plate.Image, PixelFormats.Pbgra32, null, 0);
-        textureWidth = sprite.PixelWidth;
-        textureHeight = sprite.PixelHeight;
-        source = new int[textureWidth * textureHeight];
-        sprite.CopyPixels(source, textureWidth * 4, 0);
+        int originalWidth = sprite.PixelWidth;
+        int originalHeight = sprite.PixelHeight;
+        var texels = new int[originalWidth * originalHeight];
+        sprite.CopyPixels(texels, originalWidth * 4, 0);
+        int sampleWidth = originalWidth, sampleHeight = originalHeight;
+        double texelScale = 1.0;
+        // Average premultiplied texels before minification to improve cache locality and preserve thin lines.
+        double sourceDensity = Math.Min(originalWidth / plate.Bounds.Width, originalHeight / plate.Bounds.Height);
+        while (sourceDensity >= 2.6 * resolution)
+        {
+            texels = HalfTexture(texels, sampleWidth, sampleHeight);
+            sampleWidth = (sampleWidth + 1) / 2;
+            sampleHeight = (sampleHeight + 1) / 2;
+            texelScale *= .5;
+            sourceDensity *= .5;
+        }
+        textureWidth = sampleWidth;
+        textureHeight = sampleHeight;
+        source = texels;
 
         width = (int)Math.Ceiling(stage.Width * resolution);
         height = (int)Math.Ceiling(stage.Height * resolution);
@@ -45,8 +60,8 @@ internal sealed class SpriteRasterizer
         for (int i = 0; i < bindVertices.Length; i++)
         {
             Point bind = bindVertices[i];
-            textureCoordinates[i] = new Point((bind.X - bounds.X) * textureWidth / bounds.Width - .5,
-                (bind.Y - bounds.Y) * textureHeight / bounds.Height - .5);
+            textureCoordinates[i] = new Point((bind.X - bounds.X) * originalWidth * texelScale / bounds.Width - .5,
+                (bind.Y - bounds.Y) * originalHeight * texelScale / bounds.Height - .5);
         }
     }
 
@@ -78,6 +93,33 @@ internal sealed class SpriteRasterizer
         {
             bitmap.Unlock();
         }
+    }
+
+    // Keep about 1.5 raster samples per physical display pixel, rounded up to avoid frequent reallocations.
+    internal static double DisplayResolution(double pixelsPerArtworkUnit, double maximum) =>
+        Math.Clamp(Math.Ceiling(pixelsPerArtworkUnit * 12.0) / 8.0, .25, maximum);
+
+    private static int[] HalfTexture(int[] texels, int width, int height)
+    {
+        int halfWidth = (width + 1) / 2;
+        var result = new int[halfWidth * ((height + 1) / 2)];
+        for (int y = 0; y < height; y += 2)
+        {
+            int top = y * width;
+            int bottom = Math.Min(y + 1, height - 1) * width;
+            for (int x = 0; x < width; x += 2)
+            {
+                int right = Math.Min(x + 1, width - 1);
+                uint a = (uint)texels[top + x];
+                uint b = (uint)texels[top + right];
+                uint c = (uint)texels[bottom + x];
+                uint d = (uint)texels[bottom + right];
+                uint rb = ((a & ColorLanes) + (b & ColorLanes) + (c & ColorLanes) + (d & ColorLanes) + 0x020002u) >> 2;
+                uint ga = (((a >> 8) & ColorLanes) + ((b >> 8) & ColorLanes) + ((c >> 8) & ColorLanes) + ((d >> 8) & ColorLanes) + 0x020002u) >> 2;
+                result[y / 2 * halfWidth + x / 2] = (int)((rb & ColorLanes) | ((ga & ColorLanes) << 8));
+            }
+        }
+        return result;
     }
 
     internal bool Hit(Point point)
@@ -128,7 +170,12 @@ internal sealed class SpriteRasterizer
             {
                 if (u < -1e-7 || v < -1e-7 || u + v > 1.0000001) continue;
                 uint color = Sample(tex.X + u * tb.X + v * tc.X, tex.Y + u * tb.Y + v * tc.Y);
-                if (color >> 24 != 0) pixels[index] = (int)color;
+                uint alpha = color >> 24;
+                if (alpha != 0)
+                {
+                    uint dst = (uint)pixels[index];
+                    pixels[index] = (int)(alpha == 255 || dst == 0 ? color : BlendOver(color, dst, 256u - alpha));
+                }
             }
         }
     }
@@ -148,6 +195,13 @@ internal sealed class SpriteRasterizer
     }
 
     private uint Read(int x, int y) => (uint)x < textureWidth && (uint)y < textureHeight ? (uint)source[y * textureWidth + x] : 0;
+
+    private static uint BlendOver(uint src, uint dst, uint invAlpha)
+    {
+        uint rb = (src & ColorLanes) + ((((dst & ColorLanes) * invAlpha) >> 8) & ColorLanes);
+        uint ga = ((src >> 8) & ColorLanes) + (((((dst >> 8) & ColorLanes) * invAlpha) >> 8) & ColorLanes);
+        return rb | (ga << 8);
+    }
 
     private static uint Interpolate(uint a, uint b, uint t)
     {

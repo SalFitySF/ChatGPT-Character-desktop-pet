@@ -362,7 +362,12 @@ internal sealed class DragonArt : FrameworkElement
         return true;
     }
 
-    internal void SetDisplayScale(double scale) => bodySkin.SetDisplayScale(scale * SpriteScale);
+    internal void SetDisplayScale(double scale)
+    {
+        double pixelsPerArtworkUnit = scale * SpriteScale;
+        bodySkin.SetDisplayScale(pixelsPerArtworkUnit);
+        tail.SetDisplayScale(pixelsPerArtworkUnit);
+    }
 
 
     internal bool PendantAvailable => !pendantClicks.Detached;

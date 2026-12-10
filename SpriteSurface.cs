@@ -11,21 +11,28 @@ internal class SpriteSurface
     private readonly int samplesPerSpan;
     private readonly SpriteMesh.Section[] bind;
     private readonly SpriteMesh.Section[] smooth;
-    private readonly SpriteRasterizer rasterizer;
-    private readonly Point[] posed;
+    private readonly RigArtwork.Plate plate;
+    private readonly Point[] bindVertices;
+    private readonly Rect stage;
+    private SpriteRasterizer rasterizer;
+    private double resolution;
+    private Point[] Posed => rasterizer.Vertices;
     private readonly int anchorA, anchorB, anchorC;
     private readonly double anchorU, anchorV;
 
     internal ImageDrawing Drawing => rasterizer.Drawing;
-    protected Point TrackedPosition => posed[anchorA] + anchorU * (posed[anchorB] - posed[anchorA]) + anchorV * (posed[anchorC] - posed[anchorA]);
+    protected Point TrackedPosition => Posed[anchorA] + anchorU * (Posed[anchorB] - Posed[anchorA]) + anchorV * (Posed[anchorC] - Posed[anchorA]);
 
     internal SpriteSurface(RigArtwork.Plate plate, SpriteMesh.Section[] bindRows, Rect stage, double resolution,
         int samplesPerSpan = 1, Point? tracking = null)
     {
+        this.plate = plate;
+        this.stage = stage;
+        this.resolution = resolution;
         bind = bindRows;
         this.samplesPerSpan = samplesPerSpan;
         smooth = new SpriteMesh.Section[(bind.Length - 1) * samplesPerSpan + 1];
-        var bindVertices = new Point[smooth.Length * (Columns + 1)];
+        bindVertices = new Point[smooth.Length * (Columns + 1)];
 
         for (int row = 0; row < smooth.Length; row++)
         {
@@ -40,24 +47,33 @@ internal class SpriteSurface
         }
 
         rasterizer = new SpriteRasterizer(plate, bindVertices, Columns + 1, stage, resolution);
-        posed = rasterizer.Vertices;
         if (tracking is not Point anchor) return;
         for (int row = 0; row < smooth.Length - 1; row++)
         for (int column = 0; column < Columns; column++)
         {
             int a = row * (Columns + 1) + column, b = a + 1, c = a + Columns + 1, d = c + 1;
-            if (Contains(anchor, posed[a], posed[b], posed[c], out anchorU, out anchorV))
+            if (Contains(anchor, Posed[a], Posed[b], Posed[c], out anchorU, out anchorV))
             {
                 (anchorA, anchorB, anchorC) = (a, b, c);
                 return;
             }
-            if (Contains(anchor, posed[b], posed[d], posed[c], out anchorU, out anchorV))
+            if (Contains(anchor, Posed[b], Posed[d], Posed[c], out anchorU, out anchorV))
             {
                 (anchorA, anchorB, anchorC) = (b, d, c);
                 return;
             }
         }
         throw new ArgumentException("The tracked point must be inside its bind mesh.", nameof(tracking));
+    }
+
+    protected void SetResolution(double target)
+    {
+        if (resolution == target) return;
+        var replacement = new SpriteRasterizer(plate, bindVertices, Columns + 1, stage, target);
+        Posed.CopyTo(replacement.Vertices, 0);
+        replacement.Update();
+        rasterizer = replacement;
+        resolution = target;
     }
 
     internal void Update(SpriteMesh.Section[] control)
@@ -86,7 +102,7 @@ internal class SpriteSurface
 
         for (int row = 0; row < smooth.Length; row++)
         for (int column = 0; column <= Columns; column++)
-            posed[row * (Columns + 1) + column] = Between(smooth[row].First, smooth[row].Second, column / (double)Columns);
+            Posed[row * (Columns + 1) + column] = Between(smooth[row].First, smooth[row].Second, column / (double)Columns);
 
         rasterizer.Update();
 

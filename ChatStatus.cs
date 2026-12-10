@@ -173,6 +173,7 @@ internal static class ChatStatus
 internal static class NativeMethods
 {
     private const uint MoveOnly = 0x0001 | 0x0004 | 0x0010 | 0x0200;
+    private const uint NoWindowPosChanging = 0x0400;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Point { public int X, Y; }
@@ -206,11 +207,15 @@ internal static class NativeMethods
         return monitor != 0 && monitor == MonitorFromRect(in target, nearestMonitor);
     }
 
-    public static bool MoveWindow(nint handle, int x, int y, bool? sameMonitor = null)
+    public static bool MoveWindow(nint handle, int x, int y, bool? sameMonitor = null, bool synchronize = false)
     {
-        // Let WM_WINDOWPOSCHANGING flush WPF's layered render target before moving the HWND,
-        // preventing async UpdateLayeredWindowEx presents from snapping the window backward.
-        return SetWindowPos(handle, 0, x, y, 0, 0, MoveOnly);
+        // During rebound, let WM_WINDOWPOSCHANGING flush WPF's layered render target before moving so
+        // async UpdateLayeredWindowEx presents never snap backward. During active mouse dragging on the
+        // same monitor, keep SWP_NOSENDCHANGING so cursor tracking stays non-blocking at full refresh rate.
+        uint flags = !synchronize && (sameMonitor ?? StaysOnCurrentMonitor(handle, x, y))
+            ? MoveOnly | NoWindowPosChanging
+            : MoveOnly;
+        return SetWindowPos(handle, 0, x, y, 0, 0, flags);
     }
 
     public static bool IsLeftButtonDown() => (GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 0x01 : 0x02) & 0x8000) != 0;
