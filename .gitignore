@@ -1,0 +1,11 @@
+bin/
+obj/
+release/
+design-references/
+.vs/
+*.user
+*.exe
+.env
+.env.*
+/assets/rig/reach-*.png
+/assets/rig/body-reach-*.png

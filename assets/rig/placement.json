@@ -1,0 +1,246 @@
+[
+  {
+    "name": "hair-side-left",
+    "x": 289.5386996904025,
+    "y": 536.594427244582,
+    "width": 166.625386996904,
+    "height": 323.4383900928792
+  },
+  {
+    "name": "hair-side-right",
+    "x": 595.2304460245637,
+    "y": 533.8648998060763,
+    "width": 169.90627020038787,
+    "height": 341.15643180349065
+  },
+  {
+    "name": "body",
+    "x": 153.87032967032965,
+    "y": 612.934065934066,
+    "width": 700.2593406593408,
+    "height": 844.3582417582418
+  },
+  {
+    "name": "ear-left",
+    "x": 196,
+    "y": 494,
+    "width": 199,
+    "height": 78
+  },
+  {
+    "name": "ear-right",
+    "x": 728,
+    "y": 505
+  },
+  {
+    "name": "horn-left",
+    "source": "horn-left-contact",
+    "x": 210.22787703735915,
+    "y": 95.95254833040421,
+    "width": 159.3698806291885,
+    "height": 300.44405389572347
+  },
+  {
+    "name": "horn-right",
+    "x": 665.5290102389079,
+    "y": 96.08256880733946,
+    "width": 189.63822525597269,
+    "height": 301.2844036697248
+  },
+  {
+    "name": "head",
+    "x": 326,
+    "y": 225
+  },
+  {
+    "name": "blush",
+    "x": 384,
+    "y": 539
+  },
+  {
+    "name": "mouth",
+    "x": 507,
+    "y": 578
+  },
+  {
+    "name": "brows",
+    "x": 401,
+    "y": 436
+  },
+  {
+    "name": "eyes-open",
+    "x": 360.2806361085126,
+    "y": 453.2097754911132,
+    "width": 327.5322731524789,
+    "height": 109.52993451824133
+  },
+  {
+    "name": "eyes-half",
+    "x": 355,
+    "y": 480
+  },
+  {
+    "name": "eyes-closed",
+    "x": 368,
+    "y": 503
+  },
+  {
+    "name": "blink-lash-lowering",
+    "source": "blink-lash-atlas",
+    "frame": [107, 94, 628, 256],
+    "x": 358.5, "y": 469.8, "width": 136, "height": 55.44
+  },
+  {
+    "name": "blink-lash-half",
+    "source": "blink-lash-atlas",
+    "frame": [992, 131, 636, 207],
+    "x": 358.5, "y": 489, "width": 136, "height": 44.26
+  },
+  {
+    "name": "blink-lash-narrow",
+    "source": "blink-lash-atlas",
+    "frame": [118, 603, 643, 145],
+    "x": 358.5, "y": 504.8, "width": 136, "height": 30.67
+  },
+  {
+    "name": "blink-lash-closed",
+    "source": "blink-lash-atlas",
+    "frame": [1005, 640, 627, 121],
+    "x": 358.5, "y": 519.7, "width": 136, "height": 26.25
+  },
+  {
+    "name": "hair-front",
+    "x": 174.28436330284325,
+    "y": 189.84979423868313,
+    "width": 690.5685530849508,
+    "height": 420.15020576131684
+  },
+  {
+    "name": "tassel",
+    "x": 715,
+    "y": 467
+  },
+  {
+    "name": "ornament",
+    "x": 691.7611251049539,
+    "y": 366.12090680100755,
+    "width": 115.81863979848866,
+    "height": 115.81863979848866
+  },
+  {
+    "name": "tail",
+    "x": 723.8408644400786,
+    "y": 918,
+    "width": 271.1591355599214,
+    "height": 402
+  },
+  {
+    "name": "wing-left",
+    "x": 86,
+    "y": 615,
+    "width": 430,
+    "height": 234
+  },
+  {
+    "name": "eye-white",
+    "x": 370.53480475382,
+    "y": 459.6637168141593,
+    "width": 125.3225806451613,
+    "height": 105.90929203539822
+  },
+  {
+    "name": "eyelash",
+    "x": 352.0935844614479,
+    "y": 447.75450762829405,
+    "width": 152.33549146556797,
+    "height": 67.23994452149792
+  },
+  {
+    "name": "eye-iris",
+    "x": 397.497461928934,
+    "y": 452.7971014492754,
+    "width": 98.42639593908629,
+    "height": 117.99033816425121
+  },
+  {
+    "name": "tail-flame",
+    "x": -66.40594059405942,
+    "y": -151.9623352165725,
+    "width": 141.94059405940595,
+    "height": 198.1468926553672
+  },
+  {
+    "name": "tail-ember",
+    "x": -37.31620553359684,
+    "y": -57.2,
+    "width": 74.63241106719369,
+    "height": 114.70588235294119
+  },
+  {
+    "name": "eye-slit",
+    "x": 394,
+    "y": 450,
+    "width": 102,
+    "height": 121
+  },
+  {
+    "name": "iris-normal-base",
+    "source": "eye-normal-atlas",
+    "frame": [195, 30, 634, 832],
+    "x": 410.8, "y": 468.7, "width": 70.5, "height": 86.3
+  },
+  {
+    "name": "pupil-normal",
+    "source": "eye-normal-atlas",
+    "frame": [1349, 275, 215, 343],
+    "x": 438, "y": 497, "width": 17, "height": 27
+  },
+  {
+    "name": "iris-cold-base",
+    "source": "eye-cold-atlas",
+    "frame": [122, 25, 669, 846],
+    "x": 410.5, "y": 465.9, "width": 68, "height": 89.3
+  },
+  {
+    "name": "pupil-cold",
+    "source": "eye-cold-atlas",
+    "frame": [1298, 234, 243, 438],
+    "x": 436.5, "y": 487.25, "width": 20.5, "height": 46.5
+  },
+  {
+    "name": "pendant-brow-left",
+    "source": "pendant-expression-atlas",
+    "frame": [254, 185, 438, 110],
+    "x": 399, "y": 431, "width": 67, "height": 16
+  },
+  {
+    "name": "pendant-brow-right",
+    "source": "pendant-expression-atlas",
+    "frame": [1469, 185, 438, 110],
+    "x": 583, "y": 431, "width": 67, "height": 16
+  },
+  {
+    "name": "pendant-mouth",
+    "source": "pendant-expression-atlas",
+    "frame": [1006, 619, 156, 50],
+    "x": 503, "y": 570.5, "width": 42, "height": 17
+  },
+  {
+    "name": "eye-dizzy",
+    "source": "drag-face-atlas",
+    "frame": [234, 218, 282, 300],
+    "x": 408, "y": 475, "width": 75, "height": 79
+  },
+  {
+    "name": "mouth-caught",
+    "source": "drag-face-atlas",
+    "frame": [1032, 334, 104, 59],
+    "x": 511, "y": 573, "width": 28, "height": 16
+  },
+  {
+    "name": "mouth-dizzy",
+    "source": "drag-face-atlas",
+    "frame": [1684, 334, 191, 65],
+    "x": 503, "y": 574, "width": 44, "height": 15
+  }
+]

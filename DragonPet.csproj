@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <StartupObject>DragonPet.Program</StartupObject>
+    <AssemblyName>GPT</AssemblyName>
+    <Product>GPT 桌宠</Product>
+    <ApplicationManifest>DragonPet.manifest</ApplicationManifest>
+    <ApplicationIcon>GPT.ico</ApplicationIcon>
+    <Version>0.17.29</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="assets/GPT-front.png" LogicalName="DragonPet.Character.png" />
+    <EmbeddedResource Include="assets/GPT-rear-hair.png" LogicalName="DragonPet.RearHair.png" />
+    <EmbeddedResource Include="assets/rig/*" Exclude="assets/rig/reach-*.png;assets/rig/body-reach-*.png" LogicalName="DragonPet.Rig.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
