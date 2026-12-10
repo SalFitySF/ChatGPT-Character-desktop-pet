@@ -16,6 +16,8 @@ internal sealed class PetWindow : Window
 {
     public const string DisplayName = "GPT";
     private readonly DragonArt art = new();
+    private readonly Viewbox artView;
+    private readonly TranslateTransform reboundOffset = new();
     private readonly PetSettings settings;
     private readonly PetMenu menu;
     private readonly DispatcherTimer menuTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -38,6 +40,7 @@ internal sealed class PetWindow : Window
     private long lastMouseDragSample;
     private readonly DragExpression dragExpression = new();
     private EdgeRebound? edgeRebound;
+    private ReboundStage? reboundStage;
     private double reboundStarted;
     private bool settleAfterPress;
     private double entered = double.PositiveInfinity;
@@ -46,6 +49,14 @@ internal sealed class PetWindow : Window
     private TimeSpan? lastFrame, lastRenderingSignal;
     private readonly FramePacer framePacer = new();
     private bool refreshSurfaceScale = true;
+
+    private sealed class ReboundStage(Point origin, Size windowSize, DpiScale dpi, Point position)
+    {
+        internal Point Origin { get; } = origin;
+        internal Size WindowSize { get; } = windowSize;
+        internal DpiScale Dpi { get; } = dpi;
+        internal Point Position { get; set; } = position;
+    }
 
     public PetWindow(PetSettings settings)
     {
@@ -58,7 +69,9 @@ internal sealed class PetWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
-        Content = new Viewbox { Child = art, Stretch = Stretch.Uniform, Margin = new Thickness(7) };
+        artView = new Viewbox { Child = art, Stretch = Stretch.Uniform, Margin = new Thickness(7),
+            RenderTransform = reboundOffset };
+        Content = new Canvas { Children = { artView } };
         ApplySize();
 
         menu = new PetMenu(settings, ChangeSettings, HideMenu, Refresh, Close);
@@ -129,6 +142,7 @@ internal sealed class PetWindow : Window
                 {
                     bool wasRebounding = edgeRebound is not null;
                     edgeRebound = null;
+                    EndReboundStage();
                     ClampPosition(WindowOrigin());
                     if (wasRebounding) ScheduleSave();
                 }
@@ -151,7 +165,7 @@ internal sealed class PetWindow : Window
         TimeSpan current = rendering.RenderingTime;
         lastRenderingSignal = current;
         bool draw = framePacer.ShouldRender(current, settings.FrameRate);
-        if (!draw && pressed is null && edgeRebound is null) return;
+        if (!draw && pressed is null && (edgeRebound is null || reboundStage is not null)) return;
         double now = clock.Elapsed.TotalSeconds;
         bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
         var screenPoint = new Point(cursor.X, cursor.Y);
@@ -287,11 +301,11 @@ internal sealed class PetWindow : Window
 
     private void ChangeSettings(bool updateStatus)
     {
-        double previousInset = BodyInset(DeviceSize(this));
+        double previousInset = BodyInset(PetDeviceSize());
         if (ApplySize())
         {
             edgeRebound = null;
-            ClampPosition(WindowOrigin() + new Vector(previousInset - BodyInset(DeviceSize(this)), 0));
+            ClampPosition(WindowOrigin() + new Vector(previousInset - BodyInset(PetDeviceSize()), 0));
         }
         menu.Opacity = settings.MenuOpacity;
         if (updateStatus) PresentStatus();
@@ -303,7 +317,10 @@ internal sealed class PetWindow : Window
     {
         double width = DragonArt.ArtWidth * .82 * settings.Scale + 14;
         double height = DragonArt.ArtHeight * .82 * settings.Scale + 14;
-        if (Width == width && Height == height) return false;
+        if (artView.Width == width - 14 && artView.Height == height - 14) return false;
+        EndReboundStage();
+        artView.Width = width - 14;
+        artView.Height = height - 14;
         Width = width;
         Height = height;
         refreshSurfaceScale = true;
@@ -313,7 +330,7 @@ internal sealed class PetWindow : Window
     private void PlaceInitially()
     {
         Drawing.Rectangle work = NativeMethods.WorkArea(0, 0);
-        var dimensions = DeviceSize(this);
+        var dimensions = PetDeviceSize();
         double dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var horizontal = ArtworkOffsets(dimensions, dpiScale);
         var position = new Point(work.Right - horizontal.Right - 24, work.Bottom - dimensions.Height - 22);
@@ -346,9 +363,8 @@ internal sealed class PetWindow : Window
 
     private void PositionMenuAt(nint menuHandle, Size menuSize, bool deferMonitorChange = false)
     {
-        var petBounds = NativeMethods.WindowBounds(handle);
-        Point start = petBounds is { } rect ? new Point(rect.Left, rect.Top) : PointToScreen(new Point());
-        var petSize = petBounds is { } bounds ? new Size(bounds.Width, bounds.Height) : DeviceSize(this);
+        Point start = WindowOrigin();
+        var petSize = reboundStage?.WindowSize ?? NativeMethods.WindowSize(handle) ?? PetDeviceSize();
         Point location = GetMenuSurfacePosition(start, petSize, menuSize);
         Point rounded = new(Math.Round(location.X), Math.Round(location.Y));
         var menuBounds = NativeMethods.WindowBounds(menuHandle);
@@ -395,13 +411,15 @@ internal sealed class PetWindow : Window
         bool caught = IsRebounding(now);
         settleAfterPress = edgeRebound is not null;
         edgeRebound = null;
-        pressed = art.PointToScreen(e.GetPosition(art));
+        Point artPoint = e.GetPosition(art);
+        pressed = art.PointToScreen(artPoint);
+        EndReboundStage();
         dragExpression.Press(pressed.Value, now, caught);
         queuedCursor = pressed.Value;
         anchor = WindowOrigin();
         lastMouseDragSample = 0;
         lastDragPosition = null;
-        pressRegion = art.Region(e.GetPosition(art));
+        pressRegion = art.Region(artPoint);
         art.CaptureMouse();
         e.Handled = true;
     }
@@ -536,11 +554,16 @@ internal sealed class PetWindow : Window
         dragging = false;
         settleAfterPress = false;
         Point released = WindowOrigin();
-        var size = DeviceSize(this);
+        var size = PetDeviceSize();
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         reboundStarted = entered = clock.Elapsed.TotalSeconds;
         edgeRebound = EdgeRebound.Start(released, ActiveLimits(released, size, dpi), dpi);
-        if (edgeRebound is null)
+        if (edgeRebound is { } recoil)
+        {
+            BeginReboundStage(recoil, released);
+            reboundStarted = clock.Elapsed.TotalSeconds;
+        }
+        else
         {
             PositionMenu();
             ScheduleSave();
@@ -551,7 +574,20 @@ internal sealed class PetWindow : Window
     {
         if (pressed is not null || edgeRebound is not { } recoil) return;
         double elapsed = now - reboundStarted;
-        Point destination = RoundPoint(recoil.PositionAt(elapsed));
+        Point destination = recoil.PositionAt(elapsed);
+        if (reboundStage is { } stage)
+        {
+            SetReboundPosition(stage, destination);
+            if (elapsed >= recoil.Duration)
+            {
+                edgeRebound = null;
+                EndReboundStage();
+                ScheduleSave();
+            }
+            PositionMenu(deferMonitorChange);
+            return;
+        }
+        destination = RoundPoint(destination);
         if (destination != WindowOrigin())
         {
             if (!TryMoveMotion(destination, deferMonitorChange)) return;
@@ -560,6 +596,41 @@ internal sealed class PetWindow : Window
         if (elapsed < recoil.Duration) return;
         edgeRebound = null;
         ScheduleSave();
+    }
+
+    private void BeginReboundStage(EdgeRebound recoil, Point released)
+    {
+        Size windowSize = NativeMethods.WindowSize(handle) ?? PetDeviceSize();
+        Rect travel = recoil.TravelBounds;
+        var origin = new Point(Math.Floor(travel.Left), Math.Floor(travel.Top));
+        var surfaceSize = new Size(Math.Ceiling(travel.Right) - origin.X + windowSize.Width,
+            Math.Ceiling(travel.Bottom) - origin.Y + windowSize.Height);
+        // Move the character inside one surface on a single monitor. Native movement still
+        // handles transitions between monitors so WPF receives its normal DPI notifications.
+        if (!NativeMethods.IsOnWindowMonitor(handle, new Rect(travel.BottomRight, windowSize)) ||
+            !NativeMethods.IsOnWindowMonitor(handle, new Rect(travel.TopRight, windowSize)) ||
+            !NativeMethods.IsOnWindowMonitor(handle, new Rect(travel.BottomLeft, windowSize)) ||
+            !NativeMethods.IsOnWindowMonitor(handle, new Rect(origin, windowSize)) ||
+            !NativeMethods.IsOnWindowMonitor(handle, new Rect(origin, surfaceSize))) return;
+        var stage = new ReboundStage(origin, windowSize, VisualTreeHelper.GetDpi(this), released);
+        reboundStage = stage;
+        SetReboundPosition(stage, released);
+        if (!NativeMethods.PlaceWindow(handle, origin, surfaceSize)) EndReboundStage();
+    }
+
+    private void SetReboundPosition(ReboundStage stage, Point position)
+    {
+        stage.Position = position;
+        reboundOffset.X = (position.X - stage.Origin.X) / stage.Dpi.DpiScaleX;
+        reboundOffset.Y = (position.Y - stage.Origin.Y) / stage.Dpi.DpiScaleY;
+    }
+
+    private void EndReboundStage()
+    {
+        if (reboundStage is not { } stage) return;
+        reboundStage = null;
+        reboundOffset.X = reboundOffset.Y = 0;
+        NativeMethods.PlaceWindow(handle, stage.Position, stage.WindowSize);
     }
 
     private void ScheduleSave()
@@ -573,18 +644,18 @@ internal sealed class PetWindow : Window
         if (handle != 0)
         {
             var location = edgeRebound is { } recoil ? recoil.PositionAt(recoil.Duration) : WindowOrigin();
-            settings.X = (int)Math.Round(location.X + BodyInset(DeviceSize(this)));
+            settings.X = (int)Math.Round(location.X + BodyInset(PetDeviceSize()));
             settings.Y = (int)location.Y;
         }
         menu.ReportSave(settings.Save());
     }
 
-    private Point WindowOrigin() => NativeMethods.WindowBounds(handle) is { } bounds
-        ? new Point(bounds.Left, bounds.Top) : PointToScreen(new Point());
+    private Point WindowOrigin() => reboundStage?.Position ?? (NativeMethods.WindowBounds(handle) is { } bounds
+        ? new Point(bounds.Left, bounds.Top) : PointToScreen(new Point()));
 
     private void ClampPosition(Point start)
     {
-        var size = DeviceSize(this);
+        var size = PetDeviceSize();
         double dpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         Move(handle, ClampToLimits(start, ActiveLimits(start, size, dpiScale)));
     }
@@ -626,6 +697,12 @@ internal sealed class PetWindow : Window
         var dpi = VisualTreeHelper.GetDpi(window);
         return new Size(window.Width * dpi.DpiScaleX,
             (double.IsNaN(window.Height) ? window.ActualHeight : window.Height) * dpi.DpiScaleY);
+    }
+
+    private Size PetDeviceSize()
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        return new Size((artView.Width + 14) * dpi.DpiScaleX, (artView.Height + 14) * dpi.DpiScaleY);
     }
 
     private double BodyInset(Size stage) => (stage.Width - 14 * VisualTreeHelper.GetDpi(this).DpiScaleX) *

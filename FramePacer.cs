@@ -10,6 +10,11 @@ internal sealed class FramePacer
 
     internal bool ShouldRender(TimeSpan renderingTime, int rate)
     {
+        if (rate == 0)
+        {
+            previousRate = 0;
+            return true;
+        }
         double now = renderingTime.TotalSeconds;
         double interval = 1.0 / rate;
         if (rate != previousRate)

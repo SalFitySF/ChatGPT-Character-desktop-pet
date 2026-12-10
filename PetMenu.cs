@@ -100,7 +100,13 @@ internal sealed class PetMenu : Window
             e.Handled = true;
             string outgoing = ClearMessage(revealPrompt: false);
             UpdateMessageCaption(outgoing);
-            int frameRate = outgoing switch { "120" => 120, "60" => 60, _ => preferences.FrameRate };
+            int frameRate = outgoing switch
+            {
+                "120" => 120,
+                "60" => 60,
+                _ when string.Equals(outgoing, "Unlimited", StringComparison.OrdinalIgnoreCase) => 0,
+                _ => preferences.FrameRate
+            };
             if (frameRate == preferences.FrameRate) return;
             preferences.FrameRate = frameRate;
             changeSettings(false);
