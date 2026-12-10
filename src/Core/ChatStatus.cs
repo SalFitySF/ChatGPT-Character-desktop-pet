@@ -196,6 +196,7 @@ internal static class NativeMethods
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint hwnd, int index, int value);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetWindowPos(nint handle, nint after,
         int x, int y, int width, int height, uint flags);
+    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
     public static bool StaysOnCurrentMonitor(nint handle, int x, int y)
     {
         if (!GetWindowRect(handle, out var current)) return false;
@@ -207,14 +208,10 @@ internal static class NativeMethods
         return monitor != 0 && monitor == MonitorFromRect(in target, nearestMonitor);
     }
 
-    public static bool MoveWindow(nint handle, int x, int y, bool? sameMonitor = null, bool synchronize = false)
+    public static bool MoveWindow(nint handle, int x, int y, bool? sameMonitor = null)
     {
-        // During rebound, let WM_WINDOWPOSCHANGING flush WPF's layered render target before moving so
-        // async UpdateLayeredWindowEx presents never snap backward. During active mouse dragging on the
-        // same monitor, keep SWP_NOSENDCHANGING so cursor tracking stays non-blocking at full refresh rate.
-        uint flags = !synchronize && (sameMonitor ?? StaysOnCurrentMonitor(handle, x, y))
-            ? MoveOnly | NoWindowPosChanging
-            : MoveOnly;
+        // Retain the notification that lets WPF synchronize a move that can also change the DPI.
+        uint flags = (sameMonitor ?? StaysOnCurrentMonitor(handle, x, y)) ? MoveOnly | NoWindowPosChanging : MoveOnly;
         return SetWindowPos(handle, 0, x, y, 0, 0, flags);
     }
 

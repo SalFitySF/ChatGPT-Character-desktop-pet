@@ -37,17 +37,22 @@ internal sealed class PetWindow : Window
     private bool motionQueued, menuPlacementQueued;
     private int dpiRevision;
     private long lastMouseDragSample;
+    private enum ReboundStage { None, Preparing, WaitingPresent, Gliding }
+
     private readonly DragExpression dragExpression = new();
     private EdgeRebound? edgeRebound;
+    private ReboundStage reboundStage;
     private double reboundStarted;
     private bool settleAfterPress;
+    private readonly ManualResetEventSlim reboundGlideSignal = new(false);
+    private Thread? reboundVSyncThread;
+    private int reboundTickPending;
     private double entered = double.PositiveInfinity;
     private double outside = double.PositiveInfinity;
     private double nextAccount, nextRender;
     private TimeSpan? lastFrame, lastRenderingSignal;
     private readonly FramePacer framePacer = new();
     private bool refreshSurfaceScale = true;
-    private bool renderingSubscribed, resumeRenderingQueued;
 
     public PetWindow(PetSettings settings)
     {
@@ -75,7 +80,7 @@ internal sealed class PetWindow : Window
             refreshSurfaceScale = true;
             if (pressed is null && edgeRebound is not null)
             {
-                edgeRebound = null;
+                StopRebound();
                 ClampPosition(WindowOrigin());
                 ScheduleSave();
             }
@@ -91,15 +96,17 @@ internal sealed class PetWindow : Window
         {
             PlaceInitially();
             menuTimer.Start();
-            SubscribeRendering();
+            CompositionTarget.Rendering += RenderFrame;
         };
         Closing += (_, _) => SettingsSaved();
         Closed += (_, _) =>
         {
             menuTimer.Stop();
             save.Stop();
-            UnsubscribeRendering();
+            CompositionTarget.Rendering -= RenderFrame;
+            StopRebound();
             lifetime.Cancel();
+            reboundGlideSignal.Set();
             fallingCard?.Close();
             fallingCard = null;
             fallingPendant?.Close();
@@ -137,7 +144,7 @@ internal sealed class PetWindow : Window
                 if (pressed is null)
                 {
                     bool wasRebounding = edgeRebound is not null;
-                    edgeRebound = null;
+                    StopRebound();
                     ClampPosition(WindowOrigin());
                     if (wasRebounding) ScheduleSave();
                 }
@@ -154,34 +161,57 @@ internal sealed class PetWindow : Window
         base.OnClosed(e);
     }
 
-    private void SubscribeRendering()
+    private void StopRebound()
     {
-        if (renderingSubscribed || lifetime.IsCancellationRequested) return;
-        renderingSubscribed = true;
-        CompositionTarget.Rendering += RenderFrame;
+        edgeRebound = null;
+        reboundStage = ReboundStage.None;
+        reboundGlideSignal.Reset();
     }
 
-    private void UnsubscribeRendering()
+    private void StartReboundVSync()
     {
-        if (!renderingSubscribed) return;
-        renderingSubscribed = false;
-        CompositionTarget.Rendering -= RenderFrame;
-    }
-
-    private void YieldRenderingToInput()
-    {
-        // Synchronous SetWindowPos posts WPF's fallback UpdateWindowSettings message, which calls
-        // MediaContext.PostRender() at DispatcherPriority.Render and can starve DispatcherPriority.Input
-        // (mouse clicks/drags) while rebounding. Pausing Rendering until an Input turn drains keeps
-        // clicks and mid-rebound catches responsive.
-        UnsubscribeRendering();
-        if (resumeRenderingQueued || lifetime.IsCancellationRequested) return;
-        resumeRenderingQueued = true;
-        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        if (reboundVSyncThread is null && !lifetime.IsCancellationRequested)
         {
-            resumeRenderingQueued = false;
-            SubscribeRendering();
-        });
+            reboundVSyncThread = new Thread(RunReboundVSyncLoop)
+            {
+                IsBackground = true,
+                Name = "DragonPet.ReboundVSync"
+            };
+            reboundVSyncThread.Start();
+        }
+        reboundGlideSignal.Set();
+    }
+
+    private void RunReboundVSyncLoop()
+    {
+        var token = lifetime.Token;
+        while (!token.IsCancellationRequested)
+        {
+            try { reboundGlideSignal.Wait(token); }
+            catch (OperationCanceledException) { break; }
+            if (token.IsCancellationRequested) break;
+
+            long before = Stopwatch.GetTimestamp();
+            int hr = NativeMethods.DwmFlush();
+            double elapsedMs = (Stopwatch.GetTimestamp() - before) * 1000.0 / Stopwatch.Frequency;
+            if (hr != 0 || elapsedMs < 1.0) Thread.Sleep(4);
+
+            if (!reboundGlideSignal.IsSet || token.IsCancellationRequested) continue;
+            if (Interlocked.Exchange(ref reboundTickPending, 1) != 0) continue;
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            {
+                try
+                {
+                    if (lifetime.IsCancellationRequested) return;
+                    if (reboundStage == ReboundStage.Gliding && pressed is null && !motionQueued)
+                        AdvanceRebound(clock.Elapsed.TotalSeconds, deferMonitorChange: true);
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref reboundTickPending, 0);
+                }
+            });
+        }
     }
 
     private void RenderFrame(object? sender, EventArgs e)
@@ -189,18 +219,43 @@ internal sealed class PetWindow : Window
         if (e is not RenderingEventArgs rendering || rendering.RenderingTime == lastRenderingSignal) return;
         TimeSpan current = rendering.RenderingTime;
         lastRenderingSignal = current;
-        bool rebounding = pressed is null && edgeRebound is not null;
-        // Keep active rebound locked to every compositor tick so WPF never falls back to the 15.6ms timer.
-        bool draw = rebounding || framePacer.ShouldRender(current, settings.FrameRate);
-        if (!draw && pressed is null) return;
         double now = clock.Elapsed.TotalSeconds;
         bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
         var screenPoint = new Point(cursor.X, cursor.Y);
-        bool syncedMove = false;
-        // Mouse dragging follows the compositor immediately even when an artwork frame is skipped.
+
+        if (pressed is null && edgeRebound is not null)
+        {
+            // Keep PetWindow's visual tree clean during the brief rebound flight so WPF's async render
+            // thread never calls UpdateLayeredWindowEx with a stale position over SWP_NOSENDCHANGING.
+            if (reboundStage == ReboundStage.Preparing)
+            {
+                reboundStage = ReboundStage.WaitingPresent;
+                AdvanceArtwork(now, current, hasCursor, screenPoint, immediateReboundFace: true);
+                return;
+            }
+            if (reboundStage == ReboundStage.WaitingPresent)
+            {
+                // CompositionTarget.Rendering only fires again after the Preparing frame has finished presenting.
+                reboundStage = ReboundStage.Gliding;
+                reboundStarted = now;
+                StartReboundVSync();
+                return;
+            }
+            // While gliding, DwmFlush drives smooth full-refresh window motion; still advance separate windows.
+            AdvanceCompanionWindows(now);
+            return;
+        }
+
+        bool draw = framePacer.ShouldRender(current, settings.FrameRate);
+        if (!draw && pressed is null) return;
+        // Mouse capture and window motion follow the compositor even when an artwork frame is skipped.
         if (hasCursor && pressed is not null) TrackDrag(screenPoint);
         if (!draw) return;
-        if (rebounding && !motionQueued) syncedMove |= AdvanceRebound(now, deferMonitorChange: true);
+        AdvanceArtwork(now, current, hasCursor, screenPoint, immediateReboundFace: false);
+    }
+
+    private void AdvanceArtwork(double now, TimeSpan current, bool hasCursor, Point screenPoint, bool immediateReboundFace)
+    {
         double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
         lastFrame = current;
         if (refreshSurfaceScale)
@@ -220,24 +275,23 @@ internal sealed class PetWindow : Window
                 art.PendantLeftScreen(now);
             }
         }
-        art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil);
+        art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil, immediateReboundFace);
         art.Advance(now, delta, pointer, pointerWind: hasCursor && pressed is null,
-            pendantTarget: pendantGaze is Point target ? art.PointFromScreen(target) : null,
-            rebounding: pressed is null && edgeRebound is not null);
+            pendantTarget: pendantGaze is Point target ? art.PointFromScreen(target) : null);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
+        AdvanceCompanionWindows(now);
+    }
+
+    private void AdvanceCompanionWindows(double now)
+    {
         menu.AdvanceView();
-        if (fallingCard is { } oldCard)
+        if (fallingCard is { } oldCard && oldCard.Advance(now))
         {
-            if (oldCard.Advance(now))
-            {
-                fallingCard = null;
-                oldCard.Close();
-                menu.SetRefreshLocked(false);
-            }
-            else syncedMove = true;
+            fallingCard = null;
+            oldCard.Close();
+            menu.SetRefreshLocked(false);
         }
-        if (syncedMove) YieldRenderingToInput();
     }
 
     private void Tick(object? sender, EventArgs e)
@@ -338,7 +392,7 @@ internal sealed class PetWindow : Window
         double previousInset = BodyInset(PetDeviceSize());
         if (ApplySize())
         {
-            edgeRebound = null;
+            StopRebound();
             ClampPosition(WindowOrigin() + new Vector(previousInset - BodyInset(PetDeviceSize()), 0));
         }
         menu.Opacity = settings.MenuOpacity;
@@ -443,7 +497,8 @@ internal sealed class PetWindow : Window
         double now = clock.Elapsed.TotalSeconds;
         bool caught = IsRebounding(now);
         settleAfterPress = edgeRebound is not null;
-        edgeRebound = null;
+        StopRebound();
+        if (settleAfterPress) art.InvalidateVisual();
         Point artPoint = e.GetPosition(art);
         pressed = art.PointToScreen(artPoint);
         dragExpression.Press(pressed.Value, now, caught);
@@ -490,7 +545,7 @@ internal sealed class PetWindow : Window
             {
                 if (lifetime.IsCancellationRequested) return;
                 if (pressed is not null) MoveDrag(queuedCursor);
-                else if (AdvanceRebound(clock.Elapsed.TotalSeconds)) YieldRenderingToInput();
+                else AdvanceRebound(clock.Elapsed.TotalSeconds);
             }
             finally
             {
@@ -513,7 +568,7 @@ internal sealed class PetWindow : Window
         Point destination = RoundPoint(anchor + delta);
         if (lastDragPosition == destination) return;
         int revision = dpiRevision;
-        if (!TryMoveMotion(destination, deferMonitorChange, synchronize: false)) return;
+        if (!TryMoveMotion(destination, deferMonitorChange)) return;
         lastDragPosition = destination;
         if (revision != dpiRevision)
         {
@@ -525,7 +580,7 @@ internal sealed class PetWindow : Window
         PositionMenu(deferMonitorChange);
     }
 
-    private bool TryMoveMotion(Point destination, bool deferMonitorChange, bool synchronize)
+    private bool TryMoveMotion(Point destination, bool deferMonitorChange)
     {
         bool sameMonitor = NativeMethods.StaysOnCurrentMonitor(handle, (int)destination.X, (int)destination.Y);
         if (deferMonitorChange && !sameMonitor)
@@ -533,7 +588,7 @@ internal sealed class PetWindow : Window
             QueueMotion();
             return false;
         }
-        Move(handle, destination, sameMonitor, synchronize);
+        Move(handle, destination, sameMonitor);
         return true;
     }
 
@@ -592,6 +647,7 @@ internal sealed class PetWindow : Window
         entered = clock.Elapsed.TotalSeconds;
         edgeRebound = EdgeRebound.Start(released, ActiveLimits(released, size, dpi), dpi);
         reboundStarted = edgeRebound is null ? entered : double.NaN;
+        reboundStage = edgeRebound is null ? ReboundStage.None : ReboundStage.Preparing;
         if (edgeRebound is null)
         {
             PositionMenu();
@@ -599,26 +655,26 @@ internal sealed class PetWindow : Window
         }
     }
 
-    private bool AdvanceRebound(double now, bool deferMonitorChange = false)
+    private void AdvanceRebound(double now, bool deferMonitorChange = false)
     {
-        if (pressed is not null || edgeRebound is not { } recoil) return false;
+        if (pressed is not null || edgeRebound is not { } recoil) return;
         if (double.IsNaN(reboundStarted)) reboundStarted = now;
         double elapsed = now - reboundStarted;
-        // Keep WPF's layered surface at its normal size through release, flight and landing.
-        // Resizing here causes Windows to present an old buffer at the new origin.
         Point destination = RoundPoint(recoil.PositionAt(elapsed));
-        bool moved = false;
         if (destination != WindowOrigin())
         {
-            if (!TryMoveMotion(destination, deferMonitorChange, synchronize: true)) return false;
-            if (edgeRebound is null) return true;
+            if (!TryMoveMotion(destination, deferMonitorChange)) return;
+            if (edgeRebound is null) return;
             PositionMenu(deferMonitorChange);
-            moved = true;
         }
-        if (elapsed < recoil.Duration) return moved;
-        edgeRebound = null;
+        if (elapsed < recoil.Duration) return;
+        StopRebound();
         ScheduleSave();
-        return moved;
+        // Immediately resume artwork animation on landing so WPF re-locks to DWM VSync without delay.
+        bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
+        var screenPoint = new Point(cursor.X, cursor.Y);
+        AdvanceArtwork(now, lastFrame is TimeSpan prev ? prev + TimeSpan.FromMilliseconds(4) : TimeSpan.FromSeconds(now),
+            hasCursor, screenPoint, immediateReboundFace: false);
     }
 
     private void ScheduleSave()
@@ -698,8 +754,8 @@ internal sealed class PetWindow : Window
         new(Math.Clamp(point.X, work.Left, Math.Max(work.Left, work.Right - size.Width)),
             Math.Clamp(point.Y, work.Top, Math.Max(work.Top, work.Bottom - size.Height)));
 
-    private static void Move(nint window, Point point, bool? sameMonitor = null, bool synchronize = false) =>
-        NativeMethods.MoveWindow(window, (int)Math.Round(point.X), (int)Math.Round(point.Y), sameMonitor, synchronize);
+    private static void Move(nint window, Point point, bool? sameMonitor = null) =>
+        NativeMethods.MoveWindow(window, (int)Math.Round(point.X), (int)Math.Round(point.Y), sameMonitor);
 
     private static Point RoundPoint(Point point) => new(Math.Round(point.X), Math.Round(point.Y));
 }
