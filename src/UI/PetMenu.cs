@@ -68,7 +68,7 @@ internal sealed class PetMenu : Window
         UseLayoutRounding = true;
         Resources.MergedDictionaries.Add(new ResourceDictionary
         {
-            Source = new Uri($"/{typeof(PetMenu).Assembly.GetName().Name};component/PetControls.xaml", UriKind.Relative)
+            Source = new Uri($"/{typeof(PetMenu).Assembly.GetName().Name};component/src/UI/PetControls.xaml", UriKind.Relative)
         });
         messageEditor = new MessageEditor
         {

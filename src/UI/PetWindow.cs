@@ -259,7 +259,7 @@ internal sealed class PetWindow : Window
 
         if ((settings.ShowQuota || settings.ShowReset) && !menu.IsQuotaPreviewActive && !checkingAccount && now >= nextAccount)
             ReadAccount();
-        if (!dragging && now >= nextRender)
+        if (!dragging && edgeRebound is null && now >= nextRender)
         {
             PresentStatus();
             nextRender = now + 1;
@@ -575,7 +575,8 @@ internal sealed class PetWindow : Window
         e.Handled = true;
     }
 
-    private bool IsRebounding(double now) => edgeRebound is { } recoil && now - reboundStarted < recoil.SettlingTime;
+    private bool IsRebounding(double now) => edgeRebound is { } recoil &&
+        (double.IsNaN(reboundStarted) || now - reboundStarted < recoil.SettlingTime);
 
     private void FinishDrag()
     {
@@ -585,8 +586,9 @@ internal sealed class PetWindow : Window
         Point released = WindowOrigin();
         var size = PetDeviceSize();
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        reboundStarted = entered = clock.Elapsed.TotalSeconds;
+        entered = clock.Elapsed.TotalSeconds;
         edgeRebound = EdgeRebound.Start(released, ActiveLimits(released, size, dpi), dpi);
+        reboundStarted = edgeRebound is null ? entered : double.NaN;
         if (edgeRebound is null)
         {
             PositionMenu();
@@ -597,6 +599,7 @@ internal sealed class PetWindow : Window
     private bool AdvanceRebound(double now, bool deferMonitorChange = false)
     {
         if (pressed is not null || edgeRebound is not { } recoil) return false;
+        if (double.IsNaN(reboundStarted)) reboundStarted = now;
         double elapsed = now - reboundStarted;
         // Keep WPF's layered surface at its normal size through release, flight and landing.
         // Resizing here causes Windows to present an old buffer at the new origin.

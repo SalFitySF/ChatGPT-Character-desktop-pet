@@ -7,9 +7,9 @@
     <StartupObject>DragonPet.Program</StartupObject>
     <AssemblyName>GPT</AssemblyName>
     <Product>GPT 桌宠</Product>
-    <ApplicationManifest>DragonPet.manifest</ApplicationManifest>
-    <ApplicationIcon>GPT.ico</ApplicationIcon>
-    <Version>0.17.37</Version>
+    <ApplicationManifest>src/App/DragonPet.manifest</ApplicationManifest>
+    <ApplicationIcon>assets/GPT.ico</ApplicationIcon>
+    <Version>0.17.38</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="assets/GPT-front.png" LogicalName="DragonPet.Character.png" />

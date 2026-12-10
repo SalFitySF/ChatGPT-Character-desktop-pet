@@ -99,22 +99,40 @@ internal sealed class EdgeRebound
             if (elapsed >= Duration) return Edge + Inward * (Jump ? 0 : Travel);
             if (elapsed < SpringTime)
             {
-                double fraction = elapsed / SpringTime;
-                // Match the speed at the edge even when the two compressed axes launch together.
-                double turn = Math.Pow(fraction, Speed * SpringTime / Compression);
-                return Edge - Inward * Compression * (1 - turn);
+                double release = Edge - Inward * Compression;
+                return Bezier(release, Edge, 0, Inward * Speed, SpringTime, elapsed);
             }
+            double travelElapsed = elapsed - SpringTime;
             if (Drops)
             {
-                double fall = elapsed - SpringTime;
-                if (fall <= FallTime) return Edge + fall * (Speed + Acceleration * fall / 2);
-                double landing = Math.Clamp((fall - FallTime) / LandingTime, 0, 1);
-                return Edge + DropDistance + (Travel - DropDistance) * landing * (2 - landing);
+                if (travelElapsed <= FallTime)
+                    return Bezier(Edge, Edge + DropDistance, Speed, DropPeakSpeed, FallTime, travelElapsed);
+                return Bezier(Edge + DropDistance, Edge + Travel, DropPeakSpeed, 0,
+                    LandingTime, travelElapsed - FallTime);
             }
-            double coast = Math.Min(elapsed - SpringTime, CoastTime);
-            double glide = elapsed - SpringTime - coast;
-            double distance = Math.Clamp(coast * Speed + glide * (Speed - Acceleration * glide / 2), 0, Travel);
-            return Edge + Inward * distance;
+            if (Jump)
+            {
+                double riseTime = TravelTime / 2;
+                double apex = Edge + Inward * Travel;
+                return travelElapsed < riseTime
+                    ? Bezier(Edge, apex, Inward * Speed, 0, riseTime, travelElapsed)
+                    : Bezier(apex, Edge, 0, 0, riseTime, travelElapsed - riseTime);
+            }
+            return Bezier(Edge, Edge + Inward * Travel, Inward * Speed, 0, CoastTime + TravelTime, travelElapsed);
+        }
+
+        private static double Bezier(double from, double to, double initialSpeed, double finalSpeed, double duration, double elapsed)
+        {
+            if (duration <= 0) return to;
+            double t = Math.Clamp(elapsed / duration, 0, 1);
+            double remaining = 1 - t;
+            // Adjacent segments share endpoint speeds. Clamp handles when a work area limits the travel.
+            double minimum = Math.Min(from, to);
+            double maximum = Math.Max(from, to);
+            double first = Math.Clamp(from + initialSpeed * duration / 3, minimum, maximum);
+            double second = Math.Clamp(to - finalSpeed * duration / 3, minimum, maximum);
+            return remaining * remaining * (remaining * from + 3 * t * first) +
+                t * t * (3 * remaining * second + t * to);
         }
     }
 }
