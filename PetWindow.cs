@@ -44,6 +44,7 @@ internal sealed class PetWindow : Window
     private double outside = double.PositiveInfinity;
     private double nextAccount, nextRender;
     private TimeSpan? lastFrame, lastRenderingSignal;
+    private readonly FramePacer framePacer = new();
     private bool refreshSurfaceScale = true;
 
     public PetWindow(PetSettings settings)
@@ -148,13 +149,16 @@ internal sealed class PetWindow : Window
     {
         if (e is not RenderingEventArgs rendering || rendering.RenderingTime == lastRenderingSignal) return;
         TimeSpan current = rendering.RenderingTime;
-        double signalInterval = lastRenderingSignal is TimeSpan signal ? (current - signal).TotalSeconds : 0;
         lastRenderingSignal = current;
-        // On fast panels, leave every other refresh for the compositor when there is no precision motion.
-        // Regular 60 Hz and slower composition schedules already have a full frame interval.
-        if (pressed is null && edgeRebound is null && fallingPendant is null && fallingCard is null &&
-            signalInterval is > 0 and <= 1.0 / 119.5 && lastFrame is TimeSpan last &&
-            (current - last).TotalSeconds < 1.0 / 84) return;
+        bool draw = framePacer.ShouldRender(current, settings.FrameRate);
+        if (!draw && pressed is null && edgeRebound is null) return;
+        double now = clock.Elapsed.TotalSeconds;
+        bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
+        var screenPoint = new Point(cursor.X, cursor.Y);
+        // Mouse capture and window motion follow the compositor even when an artwork frame is skipped.
+        if (hasCursor && pressed is not null) TrackDrag(screenPoint);
+        else if (!motionQueued) AdvanceRebound(now, deferMonitorChange: true);
+        if (!draw) return;
         double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
         lastFrame = current;
         if (refreshSurfaceScale)
@@ -162,11 +166,6 @@ internal sealed class PetWindow : Window
             refreshSurfaceScale = false;
             art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         }
-        double now = clock.Elapsed.TotalSeconds;
-        bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
-        var screenPoint = new Point(cursor.X, cursor.Y);
-        if (hasCursor && pressed is not null) TrackDrag(screenPoint);
-        else if (!motionQueued) AdvanceRebound(now, deferMonitorChange: true);
         Point? pointer = hasCursor ? art.PointFromScreen(screenPoint) : null;
         if (fallingPendant is { } pendant)
         {
