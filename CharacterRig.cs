@@ -127,50 +127,53 @@ internal sealed class CharacterRig
 // Neighboring columns use the same posed vertices, including across the sleeves and skirt.
 internal sealed class BodySkin
 {
-    private readonly SpriteMesh[] strips;
-    private readonly Point[,] rest;
-    private readonly Point[,] posed;
+    private readonly RigArtwork.Plate plate;
+    private readonly Point[] rest;
+    private readonly int rowLength;
+    private readonly Rect stage;
+    private SpriteRasterizer rasterizer;
+    private double resolution = .55;
     internal DrawingGroup Drawing { get; } = new();
 
     internal BodySkin(RigArtwork.Plate plate)
     {
+        this.plate = plate;
         Rect bounds = plate.Bounds;
         double[] xs = [bounds.Left, 342, 424, 525, 595, 627, 657, 685, 719, 751, 790, bounds.Right];
         double[] ys = [bounds.Top, 693, 739, 792, 843, 887, 925, 964, 1000, 1035, 1092, 1160,
             1240, 1340, 1417, bounds.Bottom];
-        rest = new Point[xs.Length, ys.Length];
-        posed = new Point[xs.Length, ys.Length];
-        strips = new SpriteMesh[xs.Length - 1];
-        for (int x = 0; x < xs.Length; x++)
+        rowLength = xs.Length;
+        rest = new Point[xs.Length * ys.Length];
         for (int y = 0; y < ys.Length; y++)
-            rest[x, y] = new Point(xs[x], ys[y]);
-        var mask = new RectangleGeometry(bounds);
-        for (int x = 0; x < strips.Length; x++)
-        {
-            var rows = new SpriteMesh.Section[ys.Length];
-            for (int y = 0; y < ys.Length; y++) rows[y] = new(rest[x, y], rest[x + 1, y]);
-            strips[x] = new SpriteMesh(plate.Image, null, plate.Bounds, mask, rows, seamOverlap: 3,
-                partHit: plate.Hit);
-            Drawing.Children.Add(strips[x].Drawing);
-        }
+        for (int x = 0; x < xs.Length; x++)
+            rest[y * rowLength + x] = new Point(xs[x], ys[y]);
+        bounds.Inflate(72, 42);
+        stage = bounds;
+        rasterizer = new SpriteRasterizer(plate, rest, rowLength, stage, resolution);
+        rasterizer.Update();
+        Drawing.Children.Add(rasterizer.Drawing);
+    }
+
+    internal void SetDisplayScale(double pixelsPerSourceUnit)
+    {
+        // Keep extra samples at larger sizes without reallocating the texture for every slider step.
+        double requested = Math.Min(1.25, pixelsPerSourceUnit * 1.25);
+        double next = requested <= .55 ? .55 : Math.Ceiling(requested * 8) / 8;
+        if (next == resolution) return;
+        var resized = new SpriteRasterizer(plate, rest, rowLength, stage, next);
+        rasterizer.Vertices.CopyTo(resized.Vertices, 0);
+        resized.Update();
+        rasterizer = resized;
+        resolution = next;
+        Drawing.Children[0] = rasterizer.Drawing;
     }
 
     internal void Update(CharacterRig rig)
     {
-        for (int x = 0; x < rest.GetLength(0); x++)
-        for (int y = 0; y < rest.GetLength(1); y++)
-            posed[x, y] = rig.Skin(rest[x, y]);
-        for (int x = 0; x < strips.Length; x++)
-        {
-            for (int y = 0; y < rest.GetLength(1); y++) strips[x].SetSection(y, posed[x, y], posed[x + 1, y]);
-            strips[x].Update();
-        }
+        var vertices = rasterizer.Vertices;
+        for (int i = 0; i < rest.Length; i++) vertices[i] = rig.Skin(rest[i]);
+        rasterizer.Update();
     }
 
-    internal bool Hit(Point point, SpriteArtwork sprite)
-    {
-        foreach (var strip in strips)
-            if (strip.Hit(point, sprite)) return true;
-        return false;
-    }
+    internal bool Hit(Point point) => rasterizer.Hit(point);
 }

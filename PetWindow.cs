@@ -43,7 +43,8 @@ internal sealed class PetWindow : Window
     private double entered = double.PositiveInfinity;
     private double outside = double.PositiveInfinity;
     private double nextAccount, nextRender;
-    private TimeSpan? lastFrame;
+    private TimeSpan? lastFrame, lastRenderingSignal;
+    private bool refreshSurfaceScale = true;
 
     public PetWindow(PetSettings settings)
     {
@@ -67,6 +68,7 @@ internal sealed class PetWindow : Window
         DpiChanged += (_, _) =>
         {
             dpiRevision++;
+            refreshSurfaceScale = true;
             QueueMenuPosition();
         };
         SourceInitialized += (_, _) =>
@@ -144,10 +146,22 @@ internal sealed class PetWindow : Window
 
     private void RenderFrame(object? sender, EventArgs e)
     {
-        if (e is not RenderingEventArgs rendering || rendering.RenderingTime == lastFrame) return;
+        if (e is not RenderingEventArgs rendering || rendering.RenderingTime == lastRenderingSignal) return;
         TimeSpan current = rendering.RenderingTime;
+        double signalInterval = lastRenderingSignal is TimeSpan signal ? (current - signal).TotalSeconds : 0;
+        lastRenderingSignal = current;
+        // On fast panels, leave every other refresh for the compositor when there is no precision motion.
+        // Regular 60 Hz and slower composition schedules already have a full frame interval.
+        if (pressed is null && edgeRebound is null && fallingPendant is null && fallingCard is null &&
+            signalInterval is > 0 and <= 1.0 / 119.5 && lastFrame is TimeSpan last &&
+            (current - last).TotalSeconds < 1.0 / 84) return;
         double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
         lastFrame = current;
+        if (refreshSurfaceScale)
+        {
+            refreshSurfaceScale = false;
+            art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        }
         double now = clock.Elapsed.TotalSeconds;
         bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
         var screenPoint = new Point(cursor.X, cursor.Y);
@@ -293,6 +307,7 @@ internal sealed class PetWindow : Window
         if (Width == width && Height == height) return false;
         Width = width;
         Height = height;
+        refreshSurfaceScale = true;
         return true;
     }
 
