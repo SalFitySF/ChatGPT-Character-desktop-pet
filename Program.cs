@@ -29,7 +29,7 @@ internal sealed class PetSettings
     public double MenuOpacity { get; set; } = .96;
     public bool ShowQuota { get; set; } = true;
     public bool ShowReset { get; set; } = true;
-    public int FrameRate { get; set; } = 60;
+    public int FrameRate { get; set; } = 120;
     public int? X { get; set; }
     public int? Y { get; set; }
 
@@ -42,7 +42,7 @@ internal sealed class PetSettings
             settings.filePath = file;
             settings.Scale = Math.Clamp(settings.Scale, .65, 1.65);
             settings.MenuOpacity = Math.Clamp(settings.MenuOpacity, .45, 1);
-            settings.FrameRate = settings.FrameRate == 120 ? 120 : 60;
+            if (settings.FrameRate is not (0 or 60 or 120)) settings.FrameRate = 120;
             return settings;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
