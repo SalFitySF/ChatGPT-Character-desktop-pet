@@ -16,7 +16,6 @@ internal sealed class EdgeRebound
 
     internal double Duration => Math.Max(horizontal.Duration, vertical.Duration);
     internal double SettlingTime => vertical.Duration > 0 ? vertical.Duration : horizontal.Duration;
-    internal Rect TravelBounds => new(PositionAt(0), new Point(horizontal.Extent, vertical.Extent));
 
     internal static EdgeRebound? Start(Point released, Rect limits, double dpi)
     {
@@ -51,7 +50,6 @@ internal sealed class EdgeRebound
         private double LandingTime => 2 * (Travel - DropDistance) / DropPeakSpeed;
         internal double TravelTime => Travel <= 0 ? 0 : Drops ? FallTime + LandingTime : Speed / Acceleration * (Jump ? 2 : 1);
         internal double Duration => SpringTime + CoastTime + TravelTime;
-        internal double Extent => Edge + Inward * Travel;
 
         internal static Axis Start(double released, double minimum, double maximum, double dpi, bool vertical)
         {

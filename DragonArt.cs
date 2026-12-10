@@ -364,7 +364,6 @@ internal sealed class DragonArt : FrameworkElement
 
     internal void SetDisplayScale(double scale) => bodySkin.SetDisplayScale(scale * SpriteScale);
 
-    internal Drawing CurrentDrawing => drawing;
 
     internal bool PendantAvailable => !pendantClicks.Detached;
     internal PetSpeech Speech { get; private set; }

@@ -189,7 +189,6 @@ internal static class NativeMethods
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out Rectangle rect);
     [DllImport("user32.dll")] private static extern nint MonitorFromPoint(Point point, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint handle, uint flags);
-    [DllImport("user32.dll")] private static extern nint MonitorFromRect(in Rectangle rect, uint flags);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int metric);
     [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint hwnd, int index);
@@ -215,21 +214,6 @@ internal static class NativeMethods
         // Retain the notification that lets WPF synchronize a move that can also change the DPI.
         uint flags = (sameMonitor ?? StaysOnCurrentMonitor(handle, x, y)) ? MoveOnly | NoWindowPosChanging : MoveOnly;
         return SetWindowPos(handle, 0, x, y, 0, 0, flags);
-    }
-
-    internal static bool IsOnWindowMonitor(nint handle, System.Windows.Rect bounds)
-    {
-        var rect = new Rectangle { Left = (int)Math.Floor(bounds.Left), Top = (int)Math.Floor(bounds.Top),
-            Right = (int)Math.Ceiling(bounds.Right), Bottom = (int)Math.Ceiling(bounds.Bottom) };
-        const uint nearest = 2;
-        return MonitorFromWindow(handle, nearest) == MonitorFromRect(in rect, nearest);
-    }
-
-    internal static bool PlaceWindow(nint handle, System.Windows.Point origin, System.Windows.Size size)
-    {
-        const uint noSize = 0x0001;
-        return SetWindowPos(handle, 0, (int)Math.Round(origin.X), (int)Math.Round(origin.Y),
-            (int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height), MoveOnly & ~noSize);
     }
 
     public static bool IsLeftButtonDown() => (GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 0x01 : 0x02) & 0x8000) != 0;
