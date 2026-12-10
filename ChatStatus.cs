@@ -189,6 +189,7 @@ internal static class NativeMethods
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out Rectangle rect);
     [DllImport("user32.dll")] private static extern nint MonitorFromPoint(Point point, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint handle, uint flags);
+    [DllImport("user32.dll")] private static extern nint MonitorFromRect(in Rectangle rect, uint flags);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int metric);
     [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint hwnd, int index);
@@ -198,15 +199,12 @@ internal static class NativeMethods
     public static bool StaysOnCurrentMonitor(nint handle, int x, int y)
     {
         if (!GetWindowRect(handle, out var current)) return false;
+        int width = current.Right - current.Left, height = current.Bottom - current.Top;
+        if (width <= 0 || height <= 0) return false;
         const uint nearestMonitor = 2;
         nint monitor = MonitorFromWindow(handle, nearestMonitor);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (monitor == 0 || !GetMonitorInfo(monitor, ref info)) return false;
-        int width = current.Right - current.Left, height = current.Bottom - current.Top;
-        int overlapWidth = Math.Max(0, Math.Min(x + width, info.Monitor.Right) - Math.Max(x, info.Monitor.Left));
-        int overlapHeight = Math.Max(0, Math.Min(y + height, info.Monitor.Bottom) - Math.Max(y, info.Monitor.Top));
-        // Allow the transparent margins off-screen while keeping DPI handoffs out of the fast path.
-        return (long)overlapWidth * overlapHeight * 4 > (long)width * height * 3;
+        var target = new Rectangle { Left = x, Top = y, Right = x + width, Bottom = y + height };
+        return monitor != 0 && monitor == MonitorFromRect(in target, nearestMonitor);
     }
 
     public static bool MoveWindow(nint handle, int x, int y, bool? sameMonitor = null)
@@ -235,15 +233,29 @@ internal static class NativeMethods
 
     public static System.Drawing.Rectangle WorkArea(int x, int y) => MonitorBounds(x, y, true);
 
+    public static System.Drawing.Rectangle WorkArea(System.Windows.Rect bounds)
+    {
+        var rect = new Rectangle
+        {
+            Left = (int)Math.Floor(bounds.Left),
+            Top = (int)Math.Floor(bounds.Top),
+            Right = (int)Math.Ceiling(bounds.Right),
+            Bottom = (int)Math.Ceiling(bounds.Bottom)
+        };
+        return MonitorBounds(MonitorFromRect(in rect, 2), true);
+    }
+
     public static System.Drawing.Rectangle DisplayArea(int x, int y) => MonitorBounds(x, y, false);
 
     public static int DesktopBottom() => GetSystemMetrics(77) + GetSystemMetrics(79);
 
-    private static System.Drawing.Rectangle MonitorBounds(int x, int y, bool workArea)
+    private static System.Drawing.Rectangle MonitorBounds(int x, int y, bool workArea) =>
+        MonitorBounds(MonitorFromPoint(new Point { X = x, Y = y }, 2), workArea);
+
+    private static System.Drawing.Rectangle MonitorBounds(nint monitor, bool workArea)
     {
-        nint monitor = MonitorFromPoint(new Point { X = x, Y = y }, 2);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info)) return new(0, 0, 1024, 768);
+        if (monitor == 0 || !GetMonitorInfo(monitor, ref info)) return new(0, 0, 1024, 768);
         Rectangle area = workArea ? info.Work : info.Monitor;
         return System.Drawing.Rectangle.FromLTRB(area.Left, area.Top, area.Right, area.Bottom);
     }

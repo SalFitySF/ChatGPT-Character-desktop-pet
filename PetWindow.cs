@@ -72,6 +72,12 @@ internal sealed class PetWindow : Window
         {
             dpiRevision++;
             refreshSurfaceScale = true;
+            if (pressed is null && edgeRebound is not null)
+            {
+                edgeRebound = null;
+                ClampPosition(WindowOrigin());
+                ScheduleSave();
+            }
             QueueMenuPosition();
         };
         SourceInitialized += (_, _) =>
@@ -513,7 +519,6 @@ internal sealed class PetWindow : Window
         art.ReleaseMouseCapture();
         double now = clock.Elapsed.TotalSeconds;
         dragExpression.Release(now);
-        art.SetDragFace(dragExpression.At(now, false), now, dragExpression.DizzyUntil);
         if (!dragging)
         {
             if (art.Trigger(pressRegion, now) && pressRegion == Reaction.Brooch && art.TakePendantLaunch() is { } launch)
@@ -529,6 +534,7 @@ internal sealed class PetWindow : Window
             }
         }
         FinishDrag();
+        art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil);
         e.Handled = true;
     }
 
@@ -561,6 +567,7 @@ internal sealed class PetWindow : Window
         if (destination != WindowOrigin())
         {
             if (!TryMoveMotion(destination, deferMonitorChange)) return;
+            if (edgeRebound is null) return;
             PositionMenu(deferMonitorChange);
         }
         if (elapsed < recoil.Duration) return;
@@ -595,12 +602,8 @@ internal sealed class PetWindow : Window
         Move(handle, ClampToLimits(start, ActiveLimits(start, size, dpiScale)));
     }
 
-    private static Rect ActiveLimits(Point start, Size size, double dpiScale)
-    {
-        var horizontal = ArtworkOffsets(size, dpiScale);
-        var work = WorkArea(start + new Vector((horizontal.Left + horizontal.Right) / 2, size.Height / 2));
-        return PetOriginLimits(size, dpiScale, work);
-    }
+    private static Rect ActiveLimits(Point start, Size size, double dpiScale) =>
+        PetOriginLimits(size, dpiScale, NativeMethods.WorkArea(new Rect(start, size)));
 
     internal static Point ClampPetOrigin(Point start, Size window, double dpiScale, Drawing.Rectangle work) =>
         ClampToLimits(start, PetOriginLimits(window, dpiScale, work));
