@@ -161,37 +161,60 @@ internal sealed class SpriteRasterizer
         Point tex = textureCoordinates[ia];
         Vector tb = textureCoordinates[ib] - tex, tc = textureCoordinates[ic] - tex;
         double du = ac.Y / area, dv = -ab.Y / area;
+        int dtx = (int)Math.Round((du * tb.X + dv * tc.X) * 65536.0);
+        int dty = (int)Math.Round((du * tb.Y + dv * tc.Y) * 65536.0);
+        double duv = du + dv;
+        int texW = textureWidth, texW1 = texW - 1, texH1 = textureHeight - 1;
+        int[] src = source, dstPixels = pixels;
         for (int y = top; y <= bottom; y++)
         {
             Vector offset = new Point(left + .5, y + .5) - a;
-            double u = Cross(offset, ac) / area, v = Cross(ab, offset) / area;
-            int index = y * width + left;
-            for (int x = left; x <= right; x++, index++, u += du, v += dv)
+            double u0 = Cross(offset, ac) / area, v0 = Cross(ab, offset) / area;
+            double lo = 0, hi = right - left;
+            if (!ClipEdge(u0 + 1e-7, du, ref lo, ref hi) ||
+                !ClipEdge(v0 + 1e-7, dv, ref lo, ref hi) ||
+                !ClipEdge(1.0000001 - u0 - v0, -duv, ref lo, ref hi))
+                continue;
+            int start = (int)Math.Ceiling(lo);
+            int end = (int)Math.Floor(hi);
+            if (start > end) continue;
+            double u = u0 + start * du, v = v0 + start * dv;
+            int tx = (int)Math.Floor((tex.X + u * tb.X + v * tc.X) * 65536.0);
+            int ty = (int)Math.Floor((tex.Y + u * tb.Y + v * tc.Y) * 65536.0);
+            int index = y * width + left + start;
+            for (int x = start; x <= end; x++, index++, tx += dtx, ty += dty)
             {
-                if (u < -1e-7 || v < -1e-7 || u + v > 1.0000001) continue;
-                uint color = Sample(tex.X + u * tb.X + v * tc.X, tex.Y + u * tb.Y + v * tc.Y);
+                int sx = tx >> 16, sy = ty >> 16;
+                uint h = (uint)((tx >> 8) & 255), vf = (uint)((ty >> 8) & 255);
+                uint color;
+                if ((uint)sx < (uint)texW1 && (uint)sy < (uint)texH1)
+                {
+                    int ti = sy * texW + sx;
+                    color = Interpolate(Interpolate((uint)src[ti], (uint)src[ti + 1], h),
+                        Interpolate((uint)src[ti + texW], (uint)src[ti + texW + 1], h), vf);
+                }
+                else
+                {
+                    color = Interpolate(Interpolate(Read(sx, sy), Read(sx + 1, sy), h),
+                        Interpolate(Read(sx, sy + 1), Read(sx + 1, sy + 1), h), vf);
+                }
                 uint alpha = color >> 24;
                 if (alpha != 0)
                 {
-                    uint dst = (uint)pixels[index];
-                    pixels[index] = (int)(alpha == 255 || dst == 0 ? color : BlendOver(color, dst, 256u - alpha));
+                    uint dst = (uint)dstPixels[index];
+                    dstPixels[index] = (int)(alpha == 255 || dst == 0 ? color : BlendOver(color, dst, 256u - alpha));
                 }
             }
         }
     }
 
-    private uint Sample(double x, double y)
+    private static bool ClipEdge(double value, double slope, ref double lo, ref double hi)
     {
-        int left = (int)Math.Floor(x), top = (int)Math.Floor(y);
-        uint h = (uint)((x - left) * 256), v = (uint)((y - top) * 256);
-        if ((uint)left < (uint)(textureWidth - 1) && (uint)top < (uint)(textureHeight - 1))
-        {
-            int index = top * textureWidth + left;
-            return Interpolate(Interpolate((uint)source[index], (uint)source[index + 1], h),
-                Interpolate((uint)source[index + textureWidth], (uint)source[index + textureWidth + 1], h), v);
-        }
-        return Interpolate(Interpolate(Read(left, top), Read(left + 1, top), h),
-            Interpolate(Read(left, top + 1), Read(left + 1, top + 1), h), v);
+        if (Math.Abs(slope) < 1e-12) return value >= 0;
+        double root = -value / slope;
+        if (slope > 0) lo = Math.Max(lo, root);
+        else hi = Math.Min(hi, root);
+        return lo <= hi;
     }
 
     private uint Read(int x, int y) => (uint)x < textureWidth && (uint)y < textureHeight ? (uint)source[y * textureWidth + x] : 0;

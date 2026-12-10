@@ -218,6 +218,7 @@ internal sealed class DragonArt : FrameworkElement
     private Vector gaze;
     private Vector? tailFocus;
     private double time;
+    private double lastSkinUpdate = double.NegativeInfinity;
     private double leftLockWind, leftLockVelocity, rightLockWind, rightLockVelocity;
     private double leftWindPending, rightWindPending, leftWindAt, rightWindAt;
     private double fringeBend, fringeVelocity, fringeTip, fringeTipVelocity;
@@ -421,7 +422,7 @@ internal sealed class DragonArt : FrameworkElement
     private static double FadeInterruptedFace(double now, double interruptedAt) =>
         1 - Smooth(Math.Clamp((now - interruptedAt) / PendantExpressionFadeIn, 0, 1));
 
-    public void Advance(double now, double delta, Point? pointer, bool pointerWind = true, Point? pendantTarget = null)
+    public void Advance(double now, double delta, Point? pointer, bool pointerWind = true, Point? pendantTarget = null, bool rebounding = false)
     {
         time = now;
         double headElapsed = Elapsed(Reaction.Head);
@@ -451,9 +452,15 @@ internal sealed class DragonArt : FrameworkElement
         rig.Pose(time, delta, hop, headTap, wingBeat + WingBeat(wingElapsed), wind, tailLook, headShake);
         double flame = Elapsed(Reaction.TailFlame);
         double tuck = Elapsed(Reaction.Tail);
-        tail.Pose(time, tuck, flame, happy);
+        // During high-speed edge rebound, pace the two CPU-rasterized WriteableBitmap meshes to 60 Hz
+        // so WPF stays locked to DWM VSync without stalling synchronous window moves on 800 KB uploads.
+        if (!rebounding || now - lastSkinUpdate >= 1.0 / 60.0)
+        {
+            lastSkinUpdate = now;
+            tail.Pose(time, tuck, flame, happy);
+            bodySkin.Update(rig);
+        }
         Point tailTip = tail.PosedTip;
-        bodySkin.Update(rig);
         tailEffects.Update(flame, tailTip);
         double flutter = 1.65 * Math.Sin(time * 3.4) * (1 - attack.Wings);
         leftWing.Move(flutter, wingElapsed, hornElapsed);

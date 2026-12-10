@@ -189,7 +189,9 @@ internal sealed class PetWindow : Window
         if (e is not RenderingEventArgs rendering || rendering.RenderingTime == lastRenderingSignal) return;
         TimeSpan current = rendering.RenderingTime;
         lastRenderingSignal = current;
-        bool draw = framePacer.ShouldRender(current, settings.FrameRate);
+        bool rebounding = pressed is null && edgeRebound is not null;
+        // Keep active rebound locked to every compositor tick so WPF never falls back to the 15.6ms timer.
+        bool draw = rebounding || framePacer.ShouldRender(current, settings.FrameRate);
         if (!draw && pressed is null) return;
         double now = clock.Elapsed.TotalSeconds;
         bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
@@ -198,7 +200,7 @@ internal sealed class PetWindow : Window
         // Mouse dragging follows the compositor immediately even when an artwork frame is skipped.
         if (hasCursor && pressed is not null) TrackDrag(screenPoint);
         if (!draw) return;
-        if (pressed is null && !motionQueued) syncedMove |= AdvanceRebound(now, deferMonitorChange: true);
+        if (rebounding && !motionQueued) syncedMove |= AdvanceRebound(now, deferMonitorChange: true);
         double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
         lastFrame = current;
         if (refreshSurfaceScale)
@@ -220,7 +222,8 @@ internal sealed class PetWindow : Window
         }
         art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil);
         art.Advance(now, delta, pointer, pointerWind: hasCursor && pressed is null,
-            pendantTarget: pendantGaze is Point target ? art.PointFromScreen(target) : null);
+            pendantTarget: pendantGaze is Point target ? art.PointFromScreen(target) : null,
+            rebounding: pressed is null && edgeRebound is not null);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
         menu.AdvanceView();
