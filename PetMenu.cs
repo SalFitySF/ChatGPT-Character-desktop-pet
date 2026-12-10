@@ -94,6 +94,17 @@ internal sealed class PetMenu : Window
         {
             if (!replacingMessage && ShowsMessage) messageCaption.ScatterDeletedText(before, start, length, MessageTime);
         };
+        messageEditor.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Return || !ShowsMessage) return;
+            e.Handled = true;
+            string outgoing = ClearMessage(revealPrompt: false);
+            UpdateMessageCaption(outgoing);
+            int frameRate = outgoing switch { "120" => 120, "60" => 60, _ => preferences.FrameRate };
+            if (frameRate == preferences.FrameRate) return;
+            preferences.FrameRate = frameRate;
+            changeSettings(false);
+        };
         messageCard.PreviewMouseLeftButtonDown += (_, _) =>
         {
             revealWhileEditing = false;
@@ -219,15 +230,20 @@ internal sealed class PetMenu : Window
             UpdateMessageCaption();
             return;
         }
+        UpdateMessageCaption(ClearMessage(revealPrompt: true));
+    }
+
+    private string ClearMessage(bool revealPrompt)
+    {
         string outgoing = messageEditor.Text;
         replacingMessage = true;
         try
         {
             if (outgoing.Length > 0) messageEditor.Clear();
-            revealWhileEditing = true;
+            revealWhileEditing = revealPrompt;
         }
         finally { replacingMessage = false; }
-        UpdateMessageCaption(outgoing);
+        return outgoing;
     }
 
     private void UpdateMessageCaption(string leavingEdit = "")
