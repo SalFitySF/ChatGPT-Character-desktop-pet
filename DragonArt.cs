@@ -362,6 +362,8 @@ internal sealed class DragonArt : FrameworkElement
         return true;
     }
 
+    internal void SetDisplayScale(double scale) => bodySkin.SetDisplayScale(scale * SpriteScale);
+
     internal bool PendantAvailable => !pendantClicks.Detached;
     internal PetSpeech Speech { get; private set; }
 
@@ -781,7 +783,7 @@ internal sealed class DragonArt : FrameworkElement
         if (LeftEarExposure.FillContains(head) && ear.Hit(LeftEarReflection.Transform(Reverse(head, leftEarPose.Matrix))))
             return Reaction.LeftEar;
         if (ear.Hit(Reverse(head, rightEarPose.Matrix))) return Reaction.RightEar;
-        if (leftShoulder.Hit(head, Sprite) || rightShoulder.Hit(head, Sprite) || bodySkin.Hit(source, Sprite)) return Reaction.Body;
+        if (leftShoulder.Hit(head, Sprite) || rightShoulder.Hit(head, Sprite) || bodySkin.Hit(source)) return Reaction.Body;
         if (leftWing.Hit(torso) || rightWing.Hit(torso)) return Reaction.Wing;
         if (wingSpurs.Opacity > .15 && (WingSpur.FillContains(Reverse(torso, leftSpurPose.Matrix)) ||
             RightWingSpur.FillContains(Reverse(torso, rightSpurPose.Matrix)))) return Reaction.Wing;

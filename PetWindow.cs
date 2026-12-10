@@ -43,7 +43,9 @@ internal sealed class PetWindow : Window
     private double entered = double.PositiveInfinity;
     private double outside = double.PositiveInfinity;
     private double nextAccount, nextRender;
-    private TimeSpan? lastFrame;
+    private TimeSpan? lastFrame, lastRenderingSignal;
+    private readonly FramePacer framePacer = new();
+    private bool refreshSurfaceScale = true;
 
     public PetWindow(PetSettings settings)
     {
@@ -67,6 +69,7 @@ internal sealed class PetWindow : Window
         DpiChanged += (_, _) =>
         {
             dpiRevision++;
+            refreshSurfaceScale = true;
             QueueMenuPosition();
         };
         SourceInitialized += (_, _) =>
@@ -144,15 +147,25 @@ internal sealed class PetWindow : Window
 
     private void RenderFrame(object? sender, EventArgs e)
     {
-        if (e is not RenderingEventArgs rendering || rendering.RenderingTime == lastFrame) return;
+        if (e is not RenderingEventArgs rendering || rendering.RenderingTime == lastRenderingSignal) return;
         TimeSpan current = rendering.RenderingTime;
-        double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
-        lastFrame = current;
+        lastRenderingSignal = current;
+        bool draw = framePacer.ShouldRender(current, settings.FrameRate);
+        if (!draw && pressed is null && edgeRebound is null) return;
         double now = clock.Elapsed.TotalSeconds;
         bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
         var screenPoint = new Point(cursor.X, cursor.Y);
+        // Mouse capture and window motion follow the compositor even when an artwork frame is skipped.
         if (hasCursor && pressed is not null) TrackDrag(screenPoint);
         else if (!motionQueued) AdvanceRebound(now, deferMonitorChange: true);
+        if (!draw) return;
+        double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
+        lastFrame = current;
+        if (refreshSurfaceScale)
+        {
+            refreshSurfaceScale = false;
+            art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        }
         Point? pointer = hasCursor ? art.PointFromScreen(screenPoint) : null;
         if (fallingPendant is { } pendant)
         {
@@ -293,6 +306,7 @@ internal sealed class PetWindow : Window
         if (Width == width && Height == height) return false;
         Width = width;
         Height = height;
+        refreshSurfaceScale = true;
         return true;
     }
 
