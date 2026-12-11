@@ -47,6 +47,8 @@ internal sealed class PetWindow : Window
     private readonly ManualResetEventSlim reboundGlideSignal = new(false);
     private Thread? reboundVSyncThread;
     private int reboundTickPending;
+    private double artPausedTotal;
+    private double artPauseStarted = double.NaN;
     private double entered = double.PositiveInfinity;
     private double outside = double.PositiveInfinity;
     private double nextAccount, nextRender;
@@ -161,11 +163,28 @@ internal sealed class PetWindow : Window
         base.OnClosed(e);
     }
 
+    private double ArtTime(double wallNow) =>
+        double.IsNaN(artPauseStarted) ? wallNow - artPausedTotal : artPauseStarted - artPausedTotal;
+
+    private void PauseArtClock(double wallNow)
+    {
+        if (double.IsNaN(artPauseStarted)) artPauseStarted = wallNow;
+    }
+
+    private void ResumeArtClock(double wallNow)
+    {
+        if (double.IsNaN(artPauseStarted)) return;
+        artPausedTotal += Math.Max(0, wallNow - artPauseStarted);
+        artPauseStarted = double.NaN;
+        lastFrame = null;
+    }
+
     private void StopRebound()
     {
         edgeRebound = null;
         reboundStage = ReboundStage.None;
         reboundGlideSignal.Reset();
+        ResumeArtClock(clock.Elapsed.TotalSeconds);
     }
 
     private void StartReboundVSync()
@@ -236,6 +255,7 @@ internal sealed class PetWindow : Window
             {
                 reboundStage = ReboundStage.WaitingPresent;
                 AdvanceArtwork(now, current, hasCursor, screenPoint, immediateReboundFace: true);
+                PauseArtClock(now);
                 return;
             }
             if (reboundStage == ReboundStage.WaitingPresent)
@@ -260,7 +280,7 @@ internal sealed class PetWindow : Window
         AdvanceArtwork(now, current, hasCursor, screenPoint, immediateReboundFace: false);
     }
 
-    private void AdvanceArtwork(double now, TimeSpan current, bool hasCursor, Point screenPoint, bool immediateReboundFace)
+    private void AdvanceArtwork(double wallNow, TimeSpan current, bool hasCursor, Point screenPoint, bool immediateReboundFace)
     {
         double delta = lastFrame is TimeSpan previous ? Math.Clamp((current - previous).TotalSeconds, 0, .1) : 1.0 / 60;
         lastFrame = current;
@@ -270,24 +290,25 @@ internal sealed class PetWindow : Window
             art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         }
         Point? pointer = hasCursor ? art.PointFromScreen(screenPoint) : null;
-        AdvanceFallingPendant(now);
-        art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil, immediateReboundFace);
-        art.Advance(now, delta, pointer, pointerWind: hasCursor && pressed is null,
+        AdvanceFallingPendant(wallNow);
+        double artNow = ArtTime(wallNow);
+        art.SetDragFace(dragExpression.At(artNow, IsRebounding(wallNow)), artNow, dragExpression.DizzyUntil, immediateReboundFace);
+        art.Advance(artNow, delta, pointer, pointerWind: hasCursor && pressed is null,
             pendantTarget: pendantGaze is Point target ? art.PointFromScreen(target) : null);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
-        AdvanceMenuAndCard(now);
+        AdvanceMenuAndCard(wallNow);
     }
 
-    private void AdvanceFallingPendant(double now)
+    private void AdvanceFallingPendant(double wallNow)
     {
         if (fallingPendant is not { } pendant) return;
-        bool exited = pendant.Advance(now);
+        bool exited = pendant.Advance(wallNow);
         pendantGaze = pendant.Gaze;
         if (!exited) return;
         fallingPendant = null;
         pendant.Close();
-        art.PendantLeftScreen(now);
+        art.PendantLeftScreen(ArtTime(wallNow));
     }
 
     private void AdvanceCompanionWindows(double now)
@@ -507,14 +528,14 @@ internal sealed class PetWindow : Window
 
     private void BeginPress(object sender, MouseButtonEventArgs e)
     {
-        double now = clock.Elapsed.TotalSeconds;
-        bool caught = IsRebounding(now);
+        double wallNow = clock.Elapsed.TotalSeconds;
+        bool caught = IsRebounding(wallNow);
         settleAfterPress = edgeRebound is not null;
         StopRebound();
         if (settleAfterPress) art.InvalidateVisual();
         Point artPoint = e.GetPosition(art);
         pressed = art.PointToScreen(artPoint);
-        dragExpression.Press(pressed.Value, now, caught);
+        dragExpression.Press(pressed.Value, ArtTime(wallNow), caught);
         queuedCursor = pressed.Value;
         anchor = WindowOrigin();
         lastMouseDragSample = 0;
@@ -543,7 +564,7 @@ internal sealed class PetWindow : Window
     private void SampleDragExpression(Point cursor)
     {
         if (pressed is Point origin)
-            dragExpression.Move(cursor, clock.Elapsed.TotalSeconds, VisualTreeHelper.GetDpi(this).DpiScaleX,
+            dragExpression.Move(cursor, ArtTime(clock.Elapsed.TotalSeconds), VisualTreeHelper.GetDpi(this).DpiScaleX,
                 dragging || (cursor - origin).LengthSquared >= 36);
     }
 
@@ -610,7 +631,7 @@ internal sealed class PetWindow : Window
         if (pressed is null || art.IsMouseCaptured || lifetime.IsCancellationRequested) return;
         if (NativeMethods.IsLeftButtonDown() && art.CaptureMouse()) return;
         pressed = null;
-        dragExpression.Release(clock.Elapsed.TotalSeconds);
+        dragExpression.Release(ArtTime(clock.Elapsed.TotalSeconds));
         FinishDrag();
     }
 
@@ -625,11 +646,12 @@ internal sealed class PetWindow : Window
         }
         pressed = null;
         art.ReleaseMouseCapture();
-        double now = clock.Elapsed.TotalSeconds;
-        dragExpression.Release(now);
+        double wallNow = clock.Elapsed.TotalSeconds;
+        double artNow = ArtTime(wallNow);
+        dragExpression.Release(artNow);
         if (!dragging)
         {
-            if (art.Trigger(pressRegion, now) && pressRegion == Reaction.Brooch && art.TakePendantLaunch() is { } launch)
+            if (art.Trigger(pressRegion, artNow) && pressRegion == Reaction.Brooch && art.TakePendantLaunch() is { } launch)
             {
                 Point origin = art.PointToScreen(new Point());
                 Vector x = (art.PointToScreen(new Point(100, 0)) - origin) / 100;
@@ -637,12 +659,12 @@ internal sealed class PetWindow : Window
                 var toScreen = new Matrix(x.X, x.Y, y.X, y.Y, origin.X, origin.Y);
                 var placement = launch.Placement;
                 placement.Append(toScreen);
-                fallingPendant = new FallingPendant(launch with { Placement = placement }, now);
+                fallingPendant = new FallingPendant(launch with { Placement = placement }, wallNow);
                 pendantGaze = fallingPendant.Gaze;
             }
         }
         FinishDrag();
-        art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil);
+        art.SetDragFace(dragExpression.At(artNow, IsRebounding(wallNow)), artNow, dragExpression.DizzyUntil);
         e.Handled = true;
     }
 
