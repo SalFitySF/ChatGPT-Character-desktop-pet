@@ -405,6 +405,12 @@ internal sealed class DragonArt : FrameworkElement
         {
             dragFaceChanged = double.NegativeInfinity;
         }
+        if (immediate || face == DragFace.Rebound)
+        {
+            // Snap eyes open before freezing the rebound surface so a mid-blink pose never sticks in flight.
+            blinkStart = double.NegativeInfinity;
+            nextBlink = Math.Max(nextBlink, now + .65);
+        }
         dizzyUntil = recoveryAt;
     }
 
@@ -654,7 +660,7 @@ internal sealed class DragonArt : FrameworkElement
         }
         eyeArtwork.Look(look);
 
-        if (dragFace != DragFace.Dizzy && dizzy == 0 && time >= nextBlink && PendantAvailable && !reactions.IsOccupied(PetParts.Face, time))
+        if (dragFace != DragFace.Dizzy && dragFace != DragFace.Rebound && dizzy == 0 && time >= nextBlink && PendantAvailable && !reactions.IsOccupied(PetParts.Face, time))
         {
             blinkStart = time;
             nextBlink = time + 2.5 + Random.Shared.NextDouble() * 4;
