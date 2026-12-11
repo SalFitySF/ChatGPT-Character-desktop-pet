@@ -398,12 +398,13 @@ internal sealed class DragonArt : FrameworkElement
                 reactions.InterruptFaces(now);
                 if (!PendantAvailable) pendantFaceInterruptedAt = Math.Min(pendantFaceInterruptedAt, now);
             }
-            if (face is DragFace.Caught or DragFace.Dizzy) reactions.InterruptHornFace(now);
+            if (face != DragFace.None) reactions.InterruptHornFace(now, immediate);
             dragFace = face;
         }
         else if (immediate)
         {
             dragFaceChanged = double.NegativeInfinity;
+            if (face != DragFace.None) reactions.InterruptHornFace(now, immediate: true);
         }
         if (immediate || face == DragFace.Rebound)
         {

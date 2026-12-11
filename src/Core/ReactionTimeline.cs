@@ -69,7 +69,8 @@ internal sealed class ReactionTimeline
 
     internal double FaceInterruptedAt(Reaction action) => interruptedFaces[(int)action];
 
-    internal void InterruptHornFace(double now) => InterruptFace(Reaction.Horn, now);
+    internal void InterruptHornFace(double now, bool immediate = false) =>
+        InterruptFace(Reaction.Horn, immediate ? double.NegativeInfinity : now);
 
     internal void InterruptFaces(double now)
     {
