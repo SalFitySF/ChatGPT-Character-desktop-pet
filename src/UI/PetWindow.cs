@@ -204,7 +204,12 @@ internal sealed class PetWindow : Window
                 {
                     if (lifetime.IsCancellationRequested) return;
                     if (reboundStage == ReboundStage.Gliding && pressed is null && !motionQueued)
-                        AdvanceRebound(clock.Elapsed.TotalSeconds, deferMonitorChange: true);
+                    {
+                        double now = clock.Elapsed.TotalSeconds;
+                        AdvanceRebound(now, deferMonitorChange: true);
+                        // Keep independent companion windows (falling pendant/card, menu) smooth at VSync rate.
+                        if (reboundStage == ReboundStage.Gliding) AdvanceCompanionWindows(now);
+                    }
                 }
                 finally
                 {
@@ -238,6 +243,7 @@ internal sealed class PetWindow : Window
                 // CompositionTarget.Rendering only fires again after the Preparing frame has finished presenting.
                 reboundStage = ReboundStage.Gliding;
                 reboundStarted = now;
+                AdvanceCompanionWindows(now);
                 StartReboundVSync();
                 return;
             }
@@ -264,26 +270,33 @@ internal sealed class PetWindow : Window
             art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         }
         Point? pointer = hasCursor ? art.PointFromScreen(screenPoint) : null;
-        if (fallingPendant is { } pendant)
-        {
-            bool exited = pendant.Advance(now);
-            pendantGaze = pendant.Gaze;
-            if (exited)
-            {
-                fallingPendant = null;
-                pendant.Close();
-                art.PendantLeftScreen(now);
-            }
-        }
+        AdvanceFallingPendant(now);
         art.SetDragFace(dragExpression.At(now, IsRebounding(now)), now, dragExpression.DizzyUntil, immediateReboundFace);
         art.Advance(now, delta, pointer, pointerWind: hasCursor && pressed is null,
             pendantTarget: pendantGaze is Point target ? art.PointFromScreen(target) : null);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
-        AdvanceCompanionWindows(now);
+        AdvanceMenuAndCard(now);
+    }
+
+    private void AdvanceFallingPendant(double now)
+    {
+        if (fallingPendant is not { } pendant) return;
+        bool exited = pendant.Advance(now);
+        pendantGaze = pendant.Gaze;
+        if (!exited) return;
+        fallingPendant = null;
+        pendant.Close();
+        art.PendantLeftScreen(now);
     }
 
     private void AdvanceCompanionWindows(double now)
+    {
+        AdvanceFallingPendant(now);
+        AdvanceMenuAndCard(now);
+    }
+
+    private void AdvanceMenuAndCard(double now)
     {
         menu.AdvanceView();
         if (fallingCard is { } oldCard && oldCard.Advance(now))
