@@ -14,8 +14,8 @@ internal sealed class FarewellDissolve : FrameworkElement
     private const double ChestY = 176.0;                 // Chest height in Art coords
     private const double DissolvePreGlow = 0.12;         // Soft foot-glow & initial digits before upward sweep
     private const double DissolveDuration = 3.40;        // Slower constant-speed sweep from feet to top
-    private const double AppearPreGlow = 0.08;           // Brief foot-glow before startup materialize sweep
-    private const double AppearDuration = 1.55;          // Crisp bottom-to-top startup materialize sweep
+    private const double AppearPreGlow = 0.08;           // Brief top-glow before startup materialize sweep
+    private const double AppearDuration = 1.65;          // Crisp top-to-bottom startup materialize sweep
     private const double MaxTailTime = 1.20;
 
     private static readonly Typeface DigitFace = new(new FontFamily("Consolas, Cascadia Mono, Segoe UI"),
@@ -87,8 +87,8 @@ internal sealed class FarewellDissolve : FrameworkElement
         chestTriggerTime = preGlowDuration + sweepDuration * Math.Clamp((startY - ChestY) / span, 0.2, 0.7);
         particles.Clear();
         elapsed = 0;
-        activeCutY = startY;
-        lastCutY = startY;
+        activeCutY = appear ? endY : startY;
+        lastCutY = activeCutY;
         spawnBudget = 0;
         frontierGlow = 0;
         running = true;
@@ -104,7 +104,7 @@ internal sealed class FarewellDissolve : FrameworkElement
 
         double cutY = SampleCutY(elapsed);
         activeCutY = cutY;
-        double sweepTravel = Math.Max(0, lastCutY - cutY);
+        double sweepTravel = Math.Abs(cutY - lastCutY);
         lastCutY = cutY;
 
         // Compute frontier glow intensity (soft fade-in at feet, steady sweep, clean fade-out at top)
@@ -144,7 +144,7 @@ internal sealed class FarewellDissolve : FrameworkElement
         // Spawn purple digits: gentle initial sparkle during pre-glow, then steady along constant-speed sweep
         if (elapsed < sweepEnd && alphaGrid is not null)
         {
-            spawnBudget += elapsed < preGlowDuration ? delta * 45.0 : sweepTravel * (isAppear ? 0.95 : 1.25);
+            spawnBudget += elapsed < preGlowDuration ? delta * 55.0 : sweepTravel * (isAppear ? 1.25 : 1.25);
             int toSpawn = (int)spawnBudget;
             spawnBudget -= toSpawn;
             if (toSpawn > 0) SpawnAlongRow(cutY, toSpawn);
@@ -161,9 +161,9 @@ internal sealed class FarewellDissolve : FrameworkElement
 
     private double SampleCutY(double t)
     {
-        if (t <= preGlowDuration) return startY;
+        if (t <= preGlowDuration) return isAppear ? endY : startY;
         double u = Math.Clamp((t - preGlowDuration) / sweepDuration, 0, 1);
-        return startY + (endY - startY) * u;
+        return isAppear ? endY + (startY - endY) * u : startY + (endY - startY) * u;
     }
 
     private void SpawnAlongRow(double cutY, int count)
@@ -186,19 +186,20 @@ internal sealed class FarewellDissolve : FrameworkElement
         {
             if (particles.Count >= 240) break;
             int x = candidates[rng.Next(found)];
-            double yJitter = (rng.NextDouble() - 0.5) * 9.0;
+            // On startup appear: digits emerge BELOW the purple glow line and stream upward into it to build the character
+            double yOffset = isAppear ? 6.0 + rng.NextDouble() * 28.0 : (rng.NextDouble() - 0.5) * 9.0;
             double r = rng.NextDouble();
             particles.Add(new DigitParticle
             {
                 X = x + (rng.NextDouble() - 0.5) * 3.0,
-                Y = cutY + yJitter,
-                Vx = (rng.NextDouble() - 0.5) * 14.0,
-                Vy = -(22.0 + rng.NextDouble() * 34.0),
+                Y = cutY + yOffset,
+                Vx = (rng.NextDouble() - 0.5) * 12.0,
+                Vy = isAppear ? -(38.0 + rng.NextDouble() * 26.0) : -(22.0 + rng.NextDouble() * 34.0),
                 Age = 0,
-                Life = 0.68 + rng.NextDouble() * 0.56,
+                Life = isAppear ? 0.34 + rng.NextDouble() * 0.20 : 0.68 + rng.NextDouble() * 0.56,
                 Scale = 0.66 + rng.NextDouble() * 0.52,
                 SwayPhase = rng.NextDouble() * Math.Tau,
-                FlipAt = 0.16 + rng.NextDouble() * 0.32,
+                FlipAt = isAppear ? 0.12 + rng.NextDouble() * 0.16 : 0.16 + rng.NextDouble() * 0.32,
                 Digit = PickDigit(),
                 Tier = r < 0.24 ? 0 : r < 0.58 ? 1 : r < 0.85 ? 2 : 3,
                 Flipped = false
@@ -304,13 +305,19 @@ internal sealed class FarewellDissolve : FrameworkElement
             dc.Pop();
         }
 
-        // 2. Rising glowing purple digits
+        // 2. Rising glowing purple digits (on startup appear, keep digits strictly below the purple glow line)
         foreach (var p in particles)
         {
             double lifeFrac = Math.Clamp(p.Age / p.Life, 0, 1);
             double fadeIn = Smooth(Math.Clamp(lifeFrac / 0.14, 0, 1));
             double fadeOut = 1 - Smooth(Math.Clamp((lifeFrac - 0.36) / 0.64, 0, 1));
             double alpha = fadeIn * fadeOut;
+            if (isAppear)
+            {
+                // Fade out smoothly as digits enter the purple glow line so they never overlap the built character above
+                double belowGlow = Smooth(Math.Clamp((p.Y - (activeCutY - 2.0)) / 10.0, 0, 1));
+                alpha *= belowGlow;
+            }
             if (alpha <= 0.01) continue;
 
             // Shift freshly-spawned bright digits gradually into deeper violet as they rise

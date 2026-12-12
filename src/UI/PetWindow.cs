@@ -297,7 +297,7 @@ internal sealed class PetWindow : Window
         {
             farewell.Advance(delta);
             if (farewell.IsActive)
-                art.SetFarewell(farewell.CurrentSmile, farewell.CurrentHeadTilt, farewell.CurrentCutY, farewell.IsAppear);
+                art.SetFarewell(farewell.CurrentSmile, farewell.CurrentHeadTilt, farewell.CurrentCutY);
             else
                 art.SetFarewell(0, 0, null);
         }
@@ -444,7 +444,7 @@ internal sealed class PetWindow : Window
         art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         art.Advance(0, 1.0 / 60, null, pointerWind: false, pendantTarget: null);
         farewell.StartAppear(art);
-        art.SetFarewell(0, 0, farewell.CurrentCutY, appearFromBottom: true);
+        art.SetFarewell(0, 0, farewell.CurrentCutY);
     }
 
     private void StartFarewellDissolve()
