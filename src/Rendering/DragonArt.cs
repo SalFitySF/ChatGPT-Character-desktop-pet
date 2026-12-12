@@ -177,6 +177,7 @@ internal sealed class DragonArt : FrameworkElement
     private readonly MatrixTransform impactPose = new();
     private readonly CrownSweep crownSweep = new();
     private int recoilDirection;
+    private bool bonkInterruptedDrag;
     private readonly DrawingGroup openingEyes;
     private readonly EyeArtwork eyeArtwork;
     private readonly DrawingGroup blush, brows, mouth;
@@ -343,7 +344,7 @@ internal sealed class DragonArt : FrameworkElement
 
     internal bool Trigger(Reaction value, int tailRoll, double? clickTime = null)
     {
-        bool faceAllowed = dragFace != DragFace.Dizzy &&
+        bool faceAllowed = value == Reaction.Bonk || dragFace != DragFace.Dizzy &&
             (value != Reaction.Horn || (dragFace == DragFace.None && PendantAvailable));
         if (value == Reaction.Tail) value = ReactionTimeline.ChooseTail(tailRoll);
         var spec = ReactionTimeline.Spec(value);
@@ -360,15 +361,21 @@ internal sealed class DragonArt : FrameworkElement
                 case PendantClicks.Result.Detach:
                     releasePendant = true;
                     pendantDetachedAt = clicked;
-                    pendantFaceInterruptedAt = faceAllowed ? double.PositiveInfinity : double.NegativeInfinity;
+                    pendantFaceInterruptedAt = faceAllowed && !BonkActive ? double.PositiveInfinity : double.NegativeInfinity;
                     reactions.InterruptHornFace(clicked);
-                    reactions.InterruptFace(Reaction.Bonk, clicked);
                     pendant.Drawing.Opacity = 0;
                     blinkStart = double.NegativeInfinity;
                     return true;
             }
         }
         if (!reactions.TryStart(value, time, faceAllowed)) return false;
+        if (value == Reaction.Bonk)
+        {
+            // Consume interrupted drag/pendant faces so they cannot resume after the flinch.
+            bonkInterruptedDrag = true;
+            pendantFaceInterruptedAt = double.NegativeInfinity;
+            ChangeDragFace(DragFace.None, time);
+        }
         if (faceAllowed && (spec.Parts & PetParts.Face) != 0)
         {
             nextBlink = Math.Max(nextBlink, time + spec.Duration + .35);
@@ -415,6 +422,14 @@ internal sealed class DragonArt : FrameworkElement
 
 
     internal bool PendantAvailable => !pendantClicks.Detached;
+    private bool BonkActive => Elapsed(Reaction.Bonk) < ReactionTimeline.BonkDuration;
+
+    internal bool TakeBonkInterruption()
+    {
+        bool interrupted = bonkInterruptedDrag;
+        bonkInterruptedDrag = false;
+        return interrupted;
+    }
     internal PetSpeech Speech { get; private set; }
 
     internal PendantLaunch? TakePendantLaunch()
@@ -431,6 +446,16 @@ internal sealed class DragonArt : FrameworkElement
 
     internal void SetDragFace(DragFace face, double now, double recoveryAt = double.PositiveInfinity, bool immediate = false)
     {
+        if (reactions.Elapsed(Reaction.Bonk, now) < ReactionTimeline.BonkDuration)
+        {
+            if (face != DragFace.None) bonkInterruptedDrag = true;
+            return;
+        }
+        ChangeDragFace(face, now, recoveryAt, immediate);
+    }
+
+    private void ChangeDragFace(DragFace face, double now, double recoveryAt = double.PositiveInfinity, bool immediate = false)
+    {
         bool extendsDizziness = face == DragFace.Dizzy && double.IsFinite(dizzyUntil) && double.IsPositiveInfinity(recoveryAt);
         if (face != dragFace || extendsDizziness)
         {
@@ -445,7 +470,6 @@ internal sealed class DragonArt : FrameworkElement
             if (face != DragFace.None)
             {
                 reactions.InterruptHornFace(now, immediate);
-                reactions.InterruptFace(Reaction.Bonk, immediate ? double.NegativeInfinity : now);
             }
             dragFace = face;
         }
@@ -484,7 +508,7 @@ internal sealed class DragonArt : FrameworkElement
     {
         time = now;
         double calm = 1 - farewellSmile;
-        int sweep = crownSweep.Sample(now, pointerWind && dragFace == DragFace.None && PendantAvailable &&
+        int sweep = crownSweep.Sample(now, pointerWind &&
             farewellSmile == 0 ? pointer : null);
         if (sweep != 0 && Trigger(Reaction.Bonk)) recoilDirection = sweep;
         double bonk = Elapsed(Reaction.Bonk);
@@ -557,6 +581,7 @@ internal sealed class DragonArt : FrameworkElement
 
     private PetSpeech CurrentSpeech(double now)
     {
+        if (BonkActive) return PetSpeech.Bonk;
         if (dragFace == DragFace.Dizzy) return PetSpeech.Dizzy;
         if (dragFace == DragFace.Caught) return PetSpeech.Caught;
         if (dragFace == DragFace.Rebound) return PetSpeech.Normal;

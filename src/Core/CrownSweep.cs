@@ -8,7 +8,7 @@ internal sealed class CrownSweep
 {
     private const double Center = DragonArt.ArtWidth / 2;
     private const double Top = 15, Crown = 43;
-    private const double MinSpeed = 780;
+    private const double MinSpeed = 920;
     private Point? previous;
     private double previousTime;
     private double aboveAt = double.NegativeInfinity, sideAt = double.NegativeInfinity;

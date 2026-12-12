@@ -307,6 +307,7 @@ internal sealed class PetWindow : Window
             artNow, dragExpression.DizzyUntil, immediateReboundFace);
         art.Advance(artNow, delta, pointer, pointerWind: !farewell.IsActive && !exiting && pressed is null && edgeRebound is null,
             pendantTarget: !suppressDragFace && pendantGaze is Point target ? art.PointFromScreen(target) : null);
+        if (art.TakeBonkInterruption()) dragExpression.Interrupt(artNow);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
         AdvanceMenuAndCard(wallNow);
