@@ -2,7 +2,7 @@ using System;
 
 namespace DragonPet;
 
-internal enum Reaction { None, Notice, Head, Body, Wing, Tail, Cowlick, Brooch, LeftEar, RightEar, Horn, TailFlame, TailHappy }
+internal enum Reaction { None, Notice, Head, Body, Wing, Tail, Cowlick, Brooch, LeftEar, RightEar, Horn, TailFlame, TailHappy, Bonk }
 
 [Flags]
 internal enum PetParts { None = 0, Body = 1, Face = 2, Wings = 4, Tail = 8, Cowlick = 16,
@@ -21,6 +21,7 @@ internal sealed class ReactionTimeline
     internal const double HornDuration = HornFaceRecovery + .60;
     internal const double Cooldown = .5;
     internal const double TailFlameOut = 1.02;
+    internal const double BonkDuration = 1.25;
 
     internal readonly record struct ActionSpec(PetParts Parts, double Duration,
         PetParts Retriggerable = PetParts.None, double? WingsDuration = null)
@@ -45,6 +46,7 @@ internal sealed class ReactionTimeline
     {
         Reaction.Notice => new(PetParts.Body, .62),
         Reaction.Head => new(PetParts.Body | PetParts.Face, .62),
+        Reaction.Bonk => new(PetParts.Body | PetParts.Face | PetParts.Cowlick, BonkDuration),
         Reaction.Body => new(PetParts.Body, .62),
         Reaction.Wing => new(PetParts.Wings, 1.15),
         Reaction.Tail => new(PetParts.Tail, 1.75),
@@ -82,7 +84,7 @@ internal sealed class ReactionTimeline
         }
     }
 
-    private void InterruptFace(Reaction action, double now) =>
+    internal void InterruptFace(Reaction action, double now) =>
         interruptedFaces[(int)action] = Math.Min(interruptedFaces[(int)action], now);
 
     public bool TryStart(Reaction action, double now, bool faceAllowed = true)
