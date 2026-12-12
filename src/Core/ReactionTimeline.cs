@@ -2,7 +2,7 @@ using System;
 
 namespace DragonPet;
 
-internal enum Reaction { None, Notice, Head, Body, Wing, Tail, Cowlick, Brooch, LeftEar, RightEar, Horn, TailFlame, TailHappy }
+internal enum Reaction { None, Notice, Head, Body, Wing, Tail, Cowlick, Brooch, LeftEar, RightEar, Horn, TailFlame, TailHappy, Bonk }
 
 [Flags]
 internal enum PetParts { None = 0, Body = 1, Face = 2, Wings = 4, Tail = 8, Cowlick = 16,
@@ -21,6 +21,7 @@ internal sealed class ReactionTimeline
     internal const double HornDuration = HornFaceRecovery + .60;
     internal const double Cooldown = .5;
     internal const double TailFlameOut = 1.02;
+    internal const double BonkDuration = 1.25;
 
     internal readonly record struct ActionSpec(PetParts Parts, double Duration,
         PetParts Retriggerable = PetParts.None, double? WingsDuration = null)
@@ -34,6 +35,7 @@ internal sealed class ReactionTimeline
     private static readonly Reaction[] Actions = Enum.GetValues<Reaction>();
     private readonly double[] starts = new double[Actions.Length];
     private readonly double[] interruptedFaces = new double[Actions.Length];
+    private readonly PetParts[] interruptedParts = new PetParts[Actions.Length];
 
     public ReactionTimeline()
     {
@@ -45,6 +47,7 @@ internal sealed class ReactionTimeline
     {
         Reaction.Notice => new(PetParts.Body, .62),
         Reaction.Head => new(PetParts.Body | PetParts.Face, .62),
+        Reaction.Bonk => new(PetParts.Body | PetParts.Face | PetParts.Cowlick, BonkDuration),
         Reaction.Body => new(PetParts.Body, .62),
         Reaction.Wing => new(PetParts.Wings, 1.15),
         Reaction.Tail => new(PetParts.Tail, 1.75),
@@ -65,7 +68,13 @@ internal sealed class ReactionTimeline
         _ => Reaction.TailHappy
     };
 
-    public double Elapsed(Reaction action, double now) => now - starts[(int)action];
+    public double Elapsed(Reaction action, double now)
+    {
+        var parts = Spec(action).LockedParts & ~interruptedParts[(int)action];
+        if (now >= interruptedFaces[(int)action]) parts &= ~PetParts.Face;
+        return Spec(action).LockedParts != PetParts.None && parts == PetParts.None
+            ? double.PositiveInfinity : now - starts[(int)action];
+    }
 
     internal double FaceInterruptedAt(Reaction action) => interruptedFaces[(int)action];
 
@@ -82,7 +91,7 @@ internal sealed class ReactionTimeline
         }
     }
 
-    private void InterruptFace(Reaction action, double now) =>
+    internal void InterruptFace(Reaction action, double now) =>
         interruptedFaces[(int)action] = Math.Min(interruptedFaces[(int)action], now);
 
     public bool TryStart(Reaction action, double now, bool faceAllowed = true)
@@ -90,10 +99,22 @@ internal sealed class ReactionTimeline
         if (action == Reaction.None) return false;
         var parts = Spec(action).LockedParts;
         if (!faceAllowed) parts &= ~PetParts.Face;
-        if (IsOccupied(parts, now, Cooldown)) return false;
+        if (action == Reaction.Bonk)
+        {
+            if (Elapsed(Reaction.Bonk, now) < BonkDuration + Cooldown) return false;
+            foreach (var other in Actions)
+            {
+                if (other == Reaction.Bonk) continue;
+                var overlap = Spec(other).LockedParts & parts;
+                interruptedParts[(int)other] |= overlap & ~PetParts.Face;
+                if ((overlap & PetParts.Face) != 0) InterruptFace(other, now);
+            }
+        }
+        else if (IsOccupied(parts, now, Cooldown)) return false;
         if ((parts & PetParts.Body) != 0) starts[(int)Reaction.Notice] = double.NegativeInfinity;
         if (action != Reaction.Horn && (parts & PetParts.Face) != 0) InterruptHornFace(now);
         interruptedFaces[(int)action] = faceAllowed ? double.PositiveInfinity : double.NegativeInfinity;
+        interruptedParts[(int)action] = PetParts.None;
         starts[(int)action] = now;
         return true;
     }
@@ -105,7 +126,7 @@ internal sealed class ReactionTimeline
             // The small hover lift yields immediately to clicks on the body.
             if (action is Reaction.None or Reaction.Notice) continue;
             var spec = Spec(action);
-            var overlap = spec.LockedParts & parts;
+            var overlap = spec.LockedParts & parts & ~interruptedParts[(int)action];
             if (now >= interruptedFaces[(int)action]) overlap &= ~PetParts.Face;
             if (overlap != PetParts.None && Elapsed(action, now) < spec.DurationFor(overlap) + cooldown) return true;
         }
