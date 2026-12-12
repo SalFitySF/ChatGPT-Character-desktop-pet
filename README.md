@@ -1,37 +1,54 @@
 # GPT 桌宠
 
-运行于 Windows 桌面的透明置顶桌宠，带有流畅的动态表情与物理反馈，同时支持查看本机 Codex 账号额度。
+**简体中文** · [English](README.en.md)
 
-## 动效预览
+第一次见面时，她会出现在你桌面的右下角。白头发，紫眼睛，头顶那撮呆毛比两只龙角还要高一点。
 
-| 轻触反应 | 灵动细节 | 边界弹跳 |
+你忙的时候，她就待在一旁，偶尔眨眨眼，晃晃尾巴。要是鼠标刚好从她面前经过……咦，她的眼睛是不是跟着转了一下？
+
+| 戳一下呆毛 | 她在偷看自己的尾巴 | 从桌角弹回来啦 |
 | :---: | :---: | :---: |
-| <img src="assets/previews/cowlick.gif" width="240" alt="轻触反应" /> | <img src="assets/previews/tail-wag.gif" width="240" alt="灵动细节" /> | <img src="assets/previews/corner-rebound.gif" width="240" alt="边界弹跳" /> |
+| <img src="assets/previews/cowlick.gif" width="240" alt="呆毛晃了起来，她头顶冒出一个问号" /> | <img src="assets/previews/tail-wag.gif" width="240" alt="她朝尾巴看去，尾尖轻快地来回摇晃" /> | <img src="assets/previews/corner-rebound.gif" width="240" alt="松开鼠标，她从桌面右下角弹起又落下" /> |
 
-> 更多细节互动与隐藏反应留待你在桌面上亲自发掘。
+## 给她腾个小角落
 
-## 基本使用
+在 **Windows x64** 上装好 [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0)，双击 `GPT.exe` 就能见到她了。手头只有源码的话，往下翻到「从源码运行」就好。
 
-- **启动与常驻**：双击 `GPT.exe`，角色会出现在桌面右下角（默认无边框透明置顶、不占用任务栏，且保持单实例运行）。
-- **拖拽与互动**：左键可将角色拖到桌面任意位置；拖至屏幕边缘松手时会自动回弹。鼠标悬停、点击或拖拽时，角色会随之做出不同的神态与动作反馈。
-- **状态与设置**：右键点击角色可呼出或关闭状态菜单。在设置中可以调整角色大小、菜单不透明度，以及剩余额度与重置倒计时两项显示开关；窗口位置与设置均自动保存。
+按住鼠标左键，把她拖到喜欢的位置。她会记住这里，下次还来。试着把她拖出屏幕边缘再松手，她就会弹回来。
 
-## 状态数据
+她的小窗口透明、置顶，不占任务栏。多点几次启动图标也召唤不出第二只哦。
 
-账号额度通过本机 Codex 的 App Server 读取。若 Codex 已使用同一个 ChatGPT 账号登录，菜单用进度条和百分比显示剩余额度，并显示重置倒计时。[Codex App Server 文档](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
+想逗逗她？试试点一下尾巴。她有时会把尾巴藏到身后，有时又高兴得摇个不停。还有一种可能……看到尾尖那簇紫色的小火苗了吗？
 
-角色动画跟随 Windows 的画面合成节拍，可见帧率受显示器刷新率和系统负载影响。
+## 她还有几句悄悄话
 
-## 环境与构建
+**右键点她 → 设置 → 取消勾选「剩余额度」和「重置倒计时」→ 返回**。原来放数字的地方，就留给她说话了。
 
-当前构建适用于 Windows x64，运行需要 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)。
+这时候再戳戳她的呆毛，看看那个小问号是什么意思。
+
+> 咦……？这里怎么了嘛？
+
+她时不时会自顾自说点什么……如果试试点一下那行字，写些什么，再按回车。等字散成紫色的星星，她也许会做出一些回应呢？
+
+这些短句只在本机匹配，她的回复都是预先写好的。
+
+## 右键菜单里还有什么？
+
+- **看额度** · 如果你在这台电脑上用 ChatGPT 账号登录了 Codex，她能通过本机的 [Codex App Server](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt) 显示剩余百分比和距离重置的时间。没装 Codex 也可以照常和她玩。
+- **调大小** · 在「设置」里可以调整她的大小和菜单不透明度，也能单独开关两项额度信息。改好就会自动保存。
+- **说再见** · 选「设置」里的「退出桌宠」。先别急着移开视线，她还有个小小的告别动作。
+
+## 从源码运行
+
+安装 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 后，在仓库根目录打开 PowerShell，运行下面两行。
 
 ```powershell
 dotnet publish .\DragonPet.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:DebugType=None -o .\release
+.\release\GPT.exe
 ```
 
-仓库目录结构：`src/` 存放应用入口、状态核心、角色渲染与界面源码；`assets/` 存放角色立绘、拆分部件、图标与预览动图。
+想看看她是怎么动起来的？[src/](src/) 里有交互逻辑、动画渲染和菜单代码，[assets/](assets/) 里能找到立绘、拆分图层、图标和预览动图。实际看到的动画帧率会受显示器刷新率和系统负载影响。
 
-## 角色参考
+## 关于她的模样
 
-当前使用选定的透明正面立绘 `assets/GPT-front.png`。程序去除外层贴纸白边，独立绘制图层。角色造型参考 ZipZipPipe 的 ChatGPT 白紫龙娘。[原设整理](https://github.com/HABAI182/ai-girls-atlas/blob/main/characters/gpt/README.md)
+她的造型参考了 **ZipZipPipe** 笔下的 [ChatGPT 白紫龙娘](https://github.com/HABAI182/ai-girls-atlas/blob/main/characters/gpt/README.md)。从[这张正面立绘](assets/GPT-front.png)到桌面上会动的她，连那撮呆毛都有自己单独的图层。
