@@ -232,6 +232,10 @@
     "x": 408, "y": 475, "width": 75, "height": 79
   },
   {
+    "name": "eye-squeezed",
+    "x": 375, "y": 477, "width": 126, "height": 76
+  },
+  {
     "name": "eye-happy",
     "source": "eye-happy",
     "frame": [638, 172, 855, 303],

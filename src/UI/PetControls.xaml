@@ -1,5 +1,112 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <LinearGradientBrush x:Key="PanelFill" StartPoint="0,0" EndPoint=".76,1">
+        <GradientStop Color="#352B50" Offset="0"/>
+        <GradientStop Color="#231F37" Offset=".42"/>
+        <GradientStop Color="#191828" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PanelEdge" StartPoint=".25,0" EndPoint=".7,1">
+        <GradientStop Color="#8975AE" Offset="0"/>
+        <GradientStop Color="#504568" Offset=".48"/>
+        <GradientStop Color="#413956" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="Accent" StartPoint="0,.5" EndPoint="1,.5">
+        <GradientStop Color="#B39AFD" Offset="0"/>
+        <GradientStop Color="#DFC5FF" Offset="1"/>
+    </LinearGradientBrush>
+
+    <Geometry x:Key="CloseIcon">M3,3 L13,13 M13,3 L3,13</Geometry>
+    <Geometry x:Key="BackIcon">M7,2 L1,8 7,14 M1,8 H15</Geometry>
+    <Geometry x:Key="RefreshIcon">M14,6 A6.1,6.1 0 1 0 13.4,11 M14,1.5 V6 H9.5</Geometry>
+    <Geometry x:Key="ExitIcon">M8,1 V7 M4,3.2 A6.3,6.3 0 1 0 12,3.2</Geometry>
+    <Geometry x:Key="SettingsIcon">M1,4 H4 M8,4 H15 M1,12 H8 M12,12 H15 M4,4 A2,2 0 1 0 8,4 A2,2 0 1 0 4,4 M8,12 A2,2 0 1 0 12,12 A2,2 0 1 0 8,12</Geometry>
+    <Geometry x:Key="ClockIcon">M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 M8,4 V8 L11,10</Geometry>
+
+    <DataTemplate x:Key="MenuStars">
+        <Canvas Width="32" Height="32">
+            <Ellipse Width="32" Height="32">
+                <Ellipse.Fill>
+                    <RadialGradientBrush>
+                        <GradientStop Offset="0" Color="#B0AF86FF"/>
+                        <GradientStop Offset=".52" Color="#479C68FF"/>
+                        <GradientStop Offset=".94" Color="#009C68FF"/>
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <Path Fill="{StaticResource Accent}" Data="M13,3 Q14.5,15 25,17 Q14.5,18.5 13,31 Q11.5,19 1,17 Q11,15.5 13,3Z"/>
+            <Path Fill="#FFF7FF" Data="M25,0 Q25.7,5 30,6 Q25.7,7 25,12 Q24,7 20,6 Q24,5 25,0Z M24,23 Q24.6,26 27,26.5 Q24.6,27 24,30 Q23.5,27 21,26.5 Q23.5,26 24,23Z"/>
+        </Canvas>
+    </DataTemplate>
+
+    <Style x:Key="PetAction" TargetType="Button">
+        <Setter Property="Background" Value="#16C3ACFF"/>
+        <Setter Property="BorderBrush" Value="#36C3ACFF"/>
+        <Setter Property="Foreground" Value="#EAE3FF"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Padding" Value="13,0"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid RenderTransformOrigin=".5,.5">
+                        <Grid.RenderTransform><ScaleTransform x:Name="PressScale"/></Grid.RenderTransform>
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="11"/>
+                        <Border x:Name="Light" Background="#FFF" Opacity="0" CornerRadius="11"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Margin="{TemplateBinding Padding}">
+                            <Path x:Name="Icon" Data="{TemplateBinding Tag}" Width="16" Height="16"
+                                  Stroke="{TemplateBinding Foreground}" StrokeThickness="1.55"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  VerticalAlignment="Center" RenderTransformOrigin=".5,.5"/>
+                            <ContentPresenter x:Name="Caption" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border x:Name="Focus" CornerRadius="11" BorderBrush="White" BorderThickness="1" Opacity="0"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Content" Value="{x:Null}">
+                            <Setter TargetName="Caption" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Focus" Property="Opacity" Value=".9"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard><Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To=".11" Duration="0:0:0.12"/>
+                                </Storyboard></BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard><Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                                </Storyboard></BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard><Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleX" To=".95" Duration="0:0:0.07"/>
+                                    <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleY" To=".95" Duration="0:0:0.07"/>
+                                </Storyboard></BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard><Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleX" To="1" DecelerationRatio=".8" Duration="0:0:0.15"/>
+                                    <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleY" To="1" DecelerationRatio=".8" Duration="0:0:0.15"/>
+                                </Storyboard></BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value=".55"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="PetMessageEditor" TargetType="{x:Type TextBox}">
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Cursor" Value="Arrow" />
@@ -26,13 +133,13 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type Slider}">
                     <Grid Background="Transparent" ClipToBounds="True">
-                        <Border Height="10" CornerRadius="5" Background="#382C45"
+                        <Border Height="10" CornerRadius="5" Background="#423B59"
                                 VerticalAlignment="Center" IsHitTestVisible="False" />
                         <Track x:Name="PART_Track" Orientation="Horizontal"
                                Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                                Value="{Binding Value, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                             <Track.DecreaseRepeatButton>
-                                <RepeatButton Background="#D6B7FF" Focusable="False"
+                                <RepeatButton Background="{StaticResource Accent}" Focusable="False"
                                               Template="{StaticResource PetSliderSegment}"
                                               Command="{x:Static Slider.DecreaseLarge}" />
                             </Track.DecreaseRepeatButton>
@@ -84,10 +191,10 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Border x:Name="CheckPlate" Width="20" Height="20" CornerRadius="5"
-                                BorderBrush="#63516F" BorderThickness="1"
+                                BorderBrush="#796994" BorderThickness="1"
                                 VerticalAlignment="Center" HorizontalAlignment="Left">
                             <Border.Background>
-                                <SolidColorBrush Color="#261F31" />
+                                <SolidColorBrush Color="#262238" />
                             </Border.Background>
                             <Path x:Name="CheckMark" Data="M 3,8 L 6.5,11.5 L 13,4.5"
                                   Width="16" Height="16" VerticalAlignment="Center" HorizontalAlignment="Center"
@@ -105,13 +212,13 @@
                             <Setter TargetName="CheckPlate" Property="BorderBrush" Value="#FFFFFF" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="CheckPlate" Property="BorderBrush" Value="#B894D9" />
+                            <Setter TargetName="CheckPlate" Property="BorderBrush" Value="#BBA0FA" />
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <ColorAnimation Storyboard.TargetName="CheckPlate"
                                                         Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
-                                                        To="#8054AF" Duration="0:0:0.16" />
+                                                        To="#8260C2" Duration="0:0:0.16" />
                                         <DoubleAnimation Storyboard.TargetName="CheckMark" Storyboard.TargetProperty="Opacity"
                                                          To="1" Duration="0:0:0.12" />
                                         <DoubleAnimation Storyboard.TargetName="CheckMark" Storyboard.TargetProperty="StrokeDashOffset"
@@ -124,7 +231,7 @@
                                     <Storyboard>
                                         <ColorAnimation Storyboard.TargetName="CheckPlate"
                                                         Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
-                                                        To="#261F31" Duration="0:0:0.15" />
+                                                        To="#262238" Duration="0:0:0.15" />
                                         <DoubleAnimation Storyboard.TargetName="CheckMark" Storyboard.TargetProperty="Opacity"
                                                          To="0" Duration="0:0:0.16" />
                                         <DoubleAnimation Storyboard.TargetName="CheckMark" Storyboard.TargetProperty="StrokeDashOffset"
