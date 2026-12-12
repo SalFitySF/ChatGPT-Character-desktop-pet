@@ -310,6 +310,7 @@ internal sealed class PetWindow : Window
         if (art.TakeBonkInterruption()) dragExpression.Interrupt(artNow);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
+        if (art.FringeImpulse != 0) menu.OnBreeze(art.FringeImpulse);
         AdvanceMenuAndCard(wallNow);
         if (exiting && farewell.IsFinished && !menu.IsVisible) Close();
     }

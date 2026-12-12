@@ -431,6 +431,7 @@ internal sealed class DragonArt : FrameworkElement
         return interrupted;
     }
     internal PetSpeech Speech { get; private set; }
+    internal double FringeImpulse { get; private set; }
 
     internal PendantLaunch? TakePendantLaunch()
     {
@@ -540,6 +541,7 @@ internal sealed class DragonArt : FrameworkElement
         pendant.Drawing.Opacity = pendantOpacity;
         pendantExpression.Opacity = surprise;
         double wind = fringeSweep.Sample(time, pointerWind ? pointer : null);
+        FringeImpulse = wind;
         double wingBeat = AttackWingBeat(AttackWingTime(hornElapsed, 0));
         double headShake = 2.7 * Math.Sin(dizzyTime * Math.Tau / DizzyHeadPeriod) * dizzy + farewellHeadTilt;
         double flinch = AnimateImpact(bonk, hurt);

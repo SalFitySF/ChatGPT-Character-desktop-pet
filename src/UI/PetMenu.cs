@@ -48,7 +48,9 @@ internal sealed class PetMenu : Window
     private PetSpeech speech;
     private string idleLine = "";
     private double nextIdleLineAt;
-    private bool submittedMessage;
+    private bool replyDuringReaction;
+    private double breezeAt, breezeCooldown;
+    private int breezeDirection;
     private bool revealWhileEditing, replacingMessage, messageWasVisible;
     private readonly List<(TextBlock Text, DateTimeOffset? Reset)> countdowns = new();
     private (AccountStatus Data, bool Loading, bool Quota, bool Reset)? shownStatus;
@@ -93,12 +95,8 @@ internal sealed class PetMenu : Window
         messageCard = MakeCard(new Grid { Children = { messageEditor, messageCaption } });
         messageEditor.IsKeyboardFocusWithinChanged += (_, _) =>
         {
+            if (replacingMessage) return;
             revealWhileEditing = false;
-            if (!messageEditor.IsKeyboardFocusWithin)
-            {
-                if (messageEditor.Text.Length != 0) submittedMessage = false;
-                if (submittedMessage) nextIdleLineAt = 0;
-            }
             UpdateMessageCaption();
         };
         messageEditor.TextChanged += (_, _) =>
@@ -115,9 +113,7 @@ internal sealed class PetMenu : Window
         {
             if (e.Key != Key.Return || !ShowsMessage) return;
             e.Handled = true;
-            string outgoing = ClearMessage(revealPrompt: false);
-            if (!string.IsNullOrWhiteSpace(outgoing)) submittedMessage = true;
-            UpdateMessageCaption(outgoing);
+            string outgoing = SubmitMessage();
             int frameRate = outgoing switch
             {
                 "120" => 120,
@@ -226,7 +222,7 @@ internal sealed class PetMenu : Window
             {
                 if (preferences.ShowQuota == value) return;
                 preferences.ShowQuota = value;
-                submittedMessage = false;
+                replyDuringReaction = false;
                 messageEditor.Clear();
                 changeSettings(true);
             }));
@@ -235,7 +231,7 @@ internal sealed class PetMenu : Window
             {
                 if (preferences.ShowReset == value) return;
                 preferences.ShowReset = value;
-                submittedMessage = false;
+                replyDuringReaction = false;
                 messageEditor.Clear();
                 changeSettings(true);
             }));
@@ -272,6 +268,8 @@ internal sealed class PetMenu : Window
         revealState = RevealState.Opening;
         if (freshOpen)
         {
+            replyDuringReaction = false;
+            breezeDirection = 0;
             nextIdleLineAt = 0;
             UpdateMessageCaption();
         }
@@ -371,17 +369,62 @@ internal sealed class PetMenu : Window
     internal void SetSpeech(PetSpeech next)
     {
         bool visible = ShowsMessage;
-        bool openingDuringReaction = visible && !messageWasVisible && next != PetSpeech.Normal;
+        bool opening = visible && !messageWasVisible;
         messageWasVisible = visible;
-        if (speech == next && !openingDuringReaction) return;
+        if (speech == next && !(opening && next != PetSpeech.Normal)) return;
+        var previous = speech;
         speech = next;
+        breezeDirection = 0;
+        bool keepReply = replyDuringReaction && next == PetSpeech.Normal;
+        replyDuringReaction = false;
+        if (keepReply) return;
         if (next == PetSpeech.Normal) nextIdleLineAt = 0;
         if (!visible)
         {
             UpdateMessageCaption();
             return;
         }
-        UpdateMessageCaption(ClearMessage(revealPrompt: true));
+        UpdateMessageCaption(ClearMessage(revealPrompt: true), opening ? PetSpeech.Normal : previous);
+    }
+
+    private string SubmitMessage()
+    {
+        // Focus changes synchronously. Suppress the intermediate caption so the old
+        // text scatters and its replacement appears in one starlight transition.
+        string outgoing = ClearMessage(revealPrompt: false);
+        replyDuringReaction = speech != PetSpeech.Normal;
+        SetIdleLine(PetDialogue.OnSubmit(Random.Shared, idleLine, outgoing), MessageTime);
+        UpdateMessageCaption(outgoing);
+        return outgoing;
+    }
+
+    internal void OnBreeze(double impulse)
+    {
+        double now = MessageTime;
+        if (!ShowsMessage || IsClosing || speech != PetSpeech.Normal || now < breezeCooldown ||
+            messageEditor.IsKeyboardFocusWithin || messageEditor.Text.Length > 0)
+        {
+            breezeDirection = 0;
+            return;
+        }
+        int direction = Math.Sign(impulse);
+        if (direction == -breezeDirection && now - breezeAt <= 2.5)
+        {
+            SetIdleLine(PetDialogue.Breeze(Random.Shared, idleLine), now);
+            UpdateMessageCaption();
+            breezeCooldown = now + 12;
+            breezeDirection = 0;
+            return;
+        }
+        breezeDirection = direction;
+        breezeAt = now;
+    }
+
+    private void SetIdleLine(string line, double now)
+    {
+        idleLine = line;
+        nextIdleLineAt = now + Random.Shared.Next(25, 46);
+        breezeDirection = 0;
     }
 
     private string ClearMessage(bool revealPrompt)
@@ -392,12 +435,13 @@ internal sealed class PetMenu : Window
         {
             if (outgoing.Length > 0) messageEditor.Clear();
             revealWhileEditing = revealPrompt;
+            if (!revealPrompt) panelRoot.Focus();
         }
         finally { replacingMessage = false; }
         return outgoing;
     }
 
-    private void UpdateMessageCaption(string leavingEdit = "")
+    private void UpdateMessageCaption(string leavingEdit = "", PetSpeech justFinished = PetSpeech.Normal)
     {
         double now = MessageTime;
         bool editing = messageEditor.IsKeyboardFocusWithin;
@@ -406,11 +450,10 @@ internal sealed class PetMenu : Window
             !preferences.ShowQuota && !preferences.ShowReset && !InSettings && !IsClosing &&
             (IsVisible || revealState == RevealState.Opening))
         {
-            idleLine = PetDialogue.PickIdle(Random.Shared, idleLine, submittedMessage && !editing);
-            if (!editing) submittedMessage = false;
-            nextIdleLineAt = now + Random.Shared.Next(25, 46);
+            SetIdleLine(PetDialogue.AtRest(Random.Shared, idleLine, DateTime.Now, justFinished), now);
         }
-        messageCaption.ShowText(show ? PetDialogue.Text(speech, idleLine) : "", now, ShowsMessage, leavingEdit);
+        string caption = replyDuringReaction ? idleLine : PetDialogue.Text(speech, idleLine);
+        messageCaption.ShowText(show ? caption : "", now, ShowsMessage, leavingEdit);
     }
 
     public void SetViewOffsets(double from, double to)
