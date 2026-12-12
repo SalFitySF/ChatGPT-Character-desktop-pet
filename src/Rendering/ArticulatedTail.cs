@@ -75,12 +75,14 @@ internal sealed class ArticulatedTail
         if (Drawing.Children[0] != surface.Drawing) Drawing.Children[0] = surface.Drawing;
     }
 
-    internal void Pose(double time, double tuck, double flame, double happy)
+    internal void Pose(double time, double tuck, double flame, double happy, double wagWeight = 1,
+        double petting = 0)
     {
         double hold = Pulse(tuck, .12, .45, .93, 1.54);
         double tuckTurn = TuckTurn(tuck);
         centers[0] = TuckPivot + Rotate(Bind[0] - TuckPivot, tuckTurn);
-        double wag = Pulse(happy, .08, .32, 1.95, 2.39);
+        double wag = petting > 0 ? petting : Pulse(happy, .08, .32, 1.95, 2.39) * wagWeight;
+        double wagPhase = petting > 0 ? time * 11.9 + .45 * Math.Sin(3 * time) : happy * 11.9;
         for (int i = 0; i < angles.Length; i++)
         {
             double along = i / (angles.Length - 1.0);
@@ -94,7 +96,7 @@ internal sealed class ArticulatedTail
             double sway = flexibility * (14 * Math.Sin(time * 4.5 - 2.8 * distal) +
                 3 * Math.Sin(time * 7.2 - 5.2 * distal));
             double waggle = wag > 0 ? 32 * distal * (.45 + .55 * distal) * wag *
-                Math.Sin(happy * 11.9 - distal * 2.0) : 0;
+                Math.Sin(wagPhase - distal * 2.0) : 0;
 
             // The base turns into the skirt first. The bend travels outward and the tip follows.
             double turn = TuckTurn(tuck - .10 * along);
