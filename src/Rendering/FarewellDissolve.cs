@@ -248,8 +248,8 @@ internal sealed class FarewellDissolve : FrameworkElement
                 }
             }
         }
-        startY = bottom > top ? Math.Min(GridH - 1, bottom + 6) : 310;
-        endY = bottom > top ? Math.Max(0, top - 10) : 6;
+        startY = bottom > top ? Math.Min(GridH - 6, bottom + 4) : 310;
+        endY = bottom > top ? Math.Max(6, top - 6) : 8;
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -305,17 +305,23 @@ internal sealed class FarewellDissolve : FrameworkElement
             dc.Pop();
         }
 
-        // 2. Rising glowing purple digits (on startup appear, keep digits strictly below the purple glow line)
+        // 2. Rising glowing purple digits (fade smoothly before any window boundary so digits never clip)
         foreach (var p in particles)
         {
             double lifeFrac = Math.Clamp(p.Age / p.Life, 0, 1);
-            double fadeIn = Smooth(Math.Clamp(lifeFrac / 0.14, 0, 1));
-            double fadeOut = 1 - Smooth(Math.Clamp((lifeFrac - 0.36) / 0.64, 0, 1));
+            double fadeIn = Smooth(Math.Clamp(lifeFrac / 0.16, 0, 1));
+            double fadeOut = 1 - Smooth(Math.Clamp((lifeFrac - 0.34) / 0.66, 0, 1));
             double alpha = fadeIn * fadeOut;
+
+            // Smoothly fade near top/bottom edges of the stage so digits never get sliced by the window bounds
+            double topFade = Smooth(Math.Clamp((p.Y - 2.0) / 28.0, 0, 1));
+            double bottomFade = Smooth(Math.Clamp((GridH - 2.0 - p.Y) / 22.0, 0, 1));
+            alpha *= topFade * bottomFade;
+
             if (isAppear)
             {
                 // Fade out smoothly as digits enter the purple glow line so they never overlap the built character above
-                double belowGlow = Smooth(Math.Clamp((p.Y - (activeCutY - 2.0)) / 10.0, 0, 1));
+                double belowGlow = Smooth(Math.Clamp((p.Y - (activeCutY - 4.0)) / 16.0, 0, 1));
                 alpha *= belowGlow;
             }
             if (alpha <= 0.01) continue;

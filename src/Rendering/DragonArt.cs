@@ -387,7 +387,7 @@ internal sealed class DragonArt : FrameworkElement
                 GradientStops = { dissolveStopOpaque, dissolveStopClear }
             };
         }
-        const double feather = 11.0;
+        const double feather = 18.0;
         dissolveStopOpaque!.Color = Colors.Black;
         dissolveStopClear!.Color = Colors.Transparent;
         dissolveStopOpaque.Offset = (cutY - feather) / ArtHeight;
