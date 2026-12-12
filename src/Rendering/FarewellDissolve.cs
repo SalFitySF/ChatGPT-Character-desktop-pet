@@ -28,7 +28,9 @@ internal sealed class FarewellDissolve : FrameworkElement
         Freeze(Color.FromRgb(0x88, 0x4A, 0xE2))  // 3: deep purple
     ];
     private static readonly Brush HaloBrush = FreezeHalo();
-    private static readonly Brush FrontierCore = FreezeFrontier();
+    private static readonly LinearGradientBrush FrontierCore = FreezeFrontier();
+    private static readonly RadialGradientBrush LeftCap = CreateFrontierCap(1);
+    private static readonly RadialGradientBrush RightCap = CreateFrontierCap(0);
 
     private readonly FormattedText[,] glyphs = new FormattedText[Palette.Length, 10];
     private readonly List<DigitParticle> particles = new(180);
@@ -120,6 +122,7 @@ internal sealed class FarewellDissolve : FrameworkElement
         }
 
         // Update existing rising purple digits
+        double drag = Math.Exp(-1.8 * delta);
         for (int i = particles.Count - 1; i >= 0; i--)
         {
             var p = particles[i];
@@ -131,7 +134,7 @@ internal sealed class FarewellDissolve : FrameworkElement
             }
             p.X += (p.Vx + Math.Sin(p.Age * 5.2 + p.SwayPhase) * 6.5) * delta;
             p.Y += p.Vy * delta;
-            p.Vx *= Math.Exp(-1.8 * delta);
+            p.Vx *= drag;
             p.Vy -= 10.0 * delta; // gentle buoyant rise
             if (!p.Flipped && p.Age >= p.FlipAt)
             {
@@ -144,10 +147,8 @@ internal sealed class FarewellDissolve : FrameworkElement
         // Spawn purple digits: gentle initial sparkle during pre-glow, then steady along constant-speed sweep
         if (elapsed < sweepEnd && alphaGrid is not null)
         {
-            spawnBudget += elapsed < preGlowDuration ? delta * 55.0 : sweepTravel * (isAppear ? 1.25 : 1.25);
-            int toSpawn = (int)spawnBudget;
-            spawnBudget -= toSpawn;
-            if (toSpawn > 0) SpawnAlongRow(cutY, toSpawn);
+            double density = elapsed < preGlowDuration ? delta * 55 : sweepTravel * 1.25;
+            SpawnAlongRow(cutY, density);
         }
 
         if (isAppear && IsFinished)
@@ -166,7 +167,7 @@ internal sealed class FarewellDissolve : FrameworkElement
         return isAppear ? endY + (startY - endY) * u : startY + (endY - startY) * u;
     }
 
-    private void SpawnAlongRow(double cutY, int count)
+    private void SpawnAlongRow(double cutY, double density)
     {
         if (alphaGrid is null || particles.Count >= 240) return;
         int row = Math.Clamp((int)Math.Round(cutY), 0, GridH - 1);
@@ -181,11 +182,15 @@ internal sealed class FarewellDissolve : FrameworkElement
 
         // Scale spawn density naturally with the character's width at this height
         double widthFactor = Math.Clamp(found / 95.0, 0.35, 1.85);
-        int actual = Math.Max(1, (int)Math.Round(count * widthFactor));
-        for (int i = 0; i < actual; i++)
+        // Carry fractional density across frames, especially on thin tips and high-refresh displays.
+        spawnBudget += density * widthFactor;
+        int count = (int)spawnBudget;
+        spawnBudget -= count;
+        count = Math.Min(count, 240 - particles.Count);
+        for (int i = 0; i < count; i++)
         {
-            if (particles.Count >= 240) break;
-            int x = candidates[rng.Next(found)];
+            // Jitter each digit within its own slice of the visible silhouette.
+            int x = candidates[(int)((i + rng.NextDouble()) * found / count)];
             // On startup appear: digits emerge BELOW the purple glow line and stream upward into it to build the character
             double yOffset = isAppear ? 6.0 + rng.NextDouble() * 28.0 : (rng.NextDouble() - 0.5) * 9.0;
             double r = rng.NextDouble();
@@ -296,8 +301,14 @@ internal sealed class FarewellDissolve : FrameworkElement
                     double w = x - spanStart;
                     if (w >= 4)
                     {
-                        var rect = new Rect(spanStart, activeCutY - 8.5, w, 17);
-                        dc.DrawRoundedRectangle(FrontierCore, null, rect, 8, 8);
+                        // Match the vertical glow profile at both ends, including narrow hair strands.
+                        const double radius = 8.5;
+                        double cap = Math.Min(radius, w / 2);
+                        double top = activeCutY - radius;
+                        dc.DrawRectangle(LeftCap, null, new Rect(spanStart, top, cap, 2 * radius));
+                        if (w > 2 * cap)
+                            dc.DrawRectangle(FrontierCore, null, new Rect(spanStart + cap, top, w - 2 * cap, 2 * radius));
+                        dc.DrawRectangle(RightCap, null, new Rect(x - cap, top, cap, 2 * radius));
                     }
                     spanStart = -1;
                 }
@@ -373,6 +384,16 @@ internal sealed class FarewellDissolve : FrameworkElement
         return b;
     }
 
+    private static RadialGradientBrush CreateFrontierCap(double centerX)
+    {
+        var center = new Point(centerX, .5);
+        var cap = new RadialGradientBrush { Center = center, GradientOrigin = center, RadiusX = 1 };
+        foreach (var stop in FrontierCore.GradientStops)
+            if (stop.Offset >= .5) cap.GradientStops.Add(new GradientStop(stop.Color, 2 * stop.Offset - 1));
+        cap.Freeze();
+        return cap;
+    }
+
     private static LinearGradientBrush FreezeFrontier()
     {
         var b = new LinearGradientBrush
@@ -381,8 +402,8 @@ internal sealed class FarewellDissolve : FrameworkElement
             EndPoint = new Point(0, 1),
             GradientStops =
             {
-                new GradientStop(Color.FromArgb(0x00, 0x98, 0x5C, 0xF2), 0),
-                new GradientStop(Color.FromArgb(0x46, 0xBA, 0x86, 0xFF), 0.30),
+                new GradientStop(Color.FromArgb(0x00, 0x7E, 0x42, 0xDD), 0),
+                new GradientStop(Color.FromArgb(0x42, 0xA8, 0x6C, 0xFA), 0.30),
                 new GradientStop(Color.FromArgb(0x88, 0xDF, 0xBF, 0xFF), 0.50),
                 new GradientStop(Color.FromArgb(0x42, 0xA8, 0x6C, 0xFA), 0.70),
                 new GradientStop(Color.FromArgb(0x00, 0x7E, 0x42, 0xDD), 1)

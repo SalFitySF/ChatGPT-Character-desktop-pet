@@ -56,13 +56,15 @@ internal sealed class CharacterRig
         hem = new(new Point(525, 825), Pelvis);
     }
 
-    internal void Pose(double time, double delta, double hop, double headTap, double wings, double wind, double look = 0, double headShake = 0)
+    internal void Pose(double time, double delta, double hop, double headTap, double wings, double wind,
+        double look = 0, double headShake = 0, double flinch = 0)
     {
         double rhythm = Math.Sin(time * 2.1);
         double recovery = Math.Sin(time * 2.1 - .45);
         Pelvis.Pose(.16 * rhythm + .62 * hop);
-        Torso.Pose(-.18 * recovery - 1.65 * hop);
-        Head.Pose(.25 * rhythm + 1.7 * headTap + .80 * hop + 1.45 * look + headShake);
+        // Tuck the chin and yield through the waist, keeping the hem and feet planted.
+        Torso.Pose(-.18 * recovery - 1.65 * hop, 28 * flinch);
+        Head.Pose(.25 * rhythm + 1.7 * headTap + .80 * hop + 1.45 * look + headShake, 17 * flinch);
         LeftHorn.Pose(-.25 * wings);
         RightHorn.Pose(.25 * wings);
         TailRoot.Pose(0);

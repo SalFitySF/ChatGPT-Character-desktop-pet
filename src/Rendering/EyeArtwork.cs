@@ -19,6 +19,7 @@ internal sealed class EyeArtwork
     internal DrawingGroup Glow { get; } = new() { Opacity = 0 };
     internal DrawingGroup Dizzy { get; } = new() { Opacity = 0 };
     internal DrawingGroup Happy { get; } = new() { Opacity = 0 };
+    internal DrawingGroup Squeezed { get; } = new() { Opacity = 0 };
     internal BlinkArtwork Blink { get; }
 
     internal EyeArtwork(double spriteWidth)
@@ -44,6 +45,9 @@ internal sealed class EyeArtwork
         var happy = RigArtwork.Get("eye-happy");
         Happy.Children.Add(happy.Draw());
         Happy.Children.Add(new DrawingGroup { Transform = mirror, Children = { happy.Draw() } });
+        var squeezed = RigArtwork.Get("eye-squeezed");
+        Squeezed.Children.Add(squeezed.Draw());
+        Squeezed.Children.Add(new DrawingGroup { Transform = mirror, Children = { squeezed.Draw() } });
         Open.Children.Add(BuildEye(normalLeft, null));
         Open.Children.Add(BuildEye(normalRight, mirror));
         Glow.Children.Add(ThroughAperture(BuildIris(litIris, slit, leftIrisOffset, leftPupilOffset, litReflection)));
