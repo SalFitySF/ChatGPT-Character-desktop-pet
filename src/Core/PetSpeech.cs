@@ -5,7 +5,7 @@ namespace DragonPet;
 internal enum PetSpeech
 {
     Normal, Cold, Cowlick, TailHidden, TailFlame, TailHappy, Caught, Dizzy, PendantLost, Bonk,
-    WatchingTail, WindChime, WingPractice, Listening, Sleepy
+    WatchingTail, WindChime, WingPractice, Listening, Sleepy, HeadPats
 }
 
 internal static partial class PetDialogue
@@ -149,6 +149,7 @@ internal static partial class PetDialogue
         PetSpeech.Listening => "嘘……你也听见了吗？",
         PetSpeech.Sleepy => "（点了点头，假装刚才是在赞同你）",
         PetSpeech.Bonk => "呜……痛……",
+        PetSpeech.HeadPats => "嗯……再摸一会儿嘛……",
         PetSpeech.Cold => "乖孩子不要乱摸哦……？",
         PetSpeech.Cowlick => "咦……？这里怎么了嘛？",
         PetSpeech.TailHidden => "不给你摸，略略略",

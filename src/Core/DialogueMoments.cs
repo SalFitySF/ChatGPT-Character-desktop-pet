@@ -111,6 +111,7 @@ internal static partial class PetDialogue
             string? followUp = justFinished switch
             {
                 PetSpeech.Bonk => "（偷偷把被敲扁的呆毛扶正）",
+                PetSpeech.HeadPats => "（悄悄把脑袋又往你手边蹭了蹭）",
                 PetSpeech.Cowlick => "……咦？刚刚那个问号跑哪儿去了？",
                 PetSpeech.Cold => "（慢慢把翅膀收好，假装什么也没发生）",
                 PetSpeech.Dizzy => "等一下……现在有几个你？",
