@@ -46,6 +46,9 @@ internal sealed class PetMenu : Window
     private readonly MessageCaption messageCaption;
     private readonly Border messageCard;
     private PetSpeech speech;
+    private string idleLine = "";
+    private double nextIdleLineAt;
+    private bool submittedMessage;
     private bool revealWhileEditing, replacingMessage, messageWasVisible;
     private readonly List<(TextBlock Text, DateTimeOffset? Reset)> countdowns = new();
     private (AccountStatus Data, bool Loading, bool Quota, bool Reset)? shownStatus;
@@ -91,6 +94,11 @@ internal sealed class PetMenu : Window
         messageEditor.IsKeyboardFocusWithinChanged += (_, _) =>
         {
             revealWhileEditing = false;
+            if (!messageEditor.IsKeyboardFocusWithin)
+            {
+                if (messageEditor.Text.Length != 0) submittedMessage = false;
+                if (submittedMessage) nextIdleLineAt = 0;
+            }
             UpdateMessageCaption();
         };
         messageEditor.TextChanged += (_, _) =>
@@ -108,6 +116,7 @@ internal sealed class PetMenu : Window
             if (e.Key != Key.Return || !ShowsMessage) return;
             e.Handled = true;
             string outgoing = ClearMessage(revealPrompt: false);
+            if (!string.IsNullOrWhiteSpace(outgoing)) submittedMessage = true;
             UpdateMessageCaption(outgoing);
             int frameRate = outgoing switch
             {
@@ -193,7 +202,12 @@ internal sealed class PetMenu : Window
             EndPoint = new Point(Width, 0),
             GradientStops = { revealStop0, revealStop1 }
         };
-        panelRoot = new Grid { Children = { shell, viewport } };
+        panelRoot = new Grid { Focusable = true, FocusVisualStyle = null, Children = { shell, viewport } };
+        KeyboardNavigation.SetIsTabStop(panelRoot, false);
+        PreviewMouseLeftButtonDown += (_, _) =>
+        {
+            if (messageEditor.IsKeyboardFocusWithin && !messageCard.IsMouseOver) panelRoot.Focus();
+        };
         Content = new Grid { ClipToBounds = true, Children = { panelRoot, starlight } };
         var sliders = new StackPanel();
         sliders.Children.Add(AddSlider("菜单不透明度", .45, 1, settings.MenuOpacity,
@@ -212,6 +226,7 @@ internal sealed class PetMenu : Window
             {
                 if (preferences.ShowQuota == value) return;
                 preferences.ShowQuota = value;
+                submittedMessage = false;
                 messageEditor.Clear();
                 changeSettings(true);
             }));
@@ -220,6 +235,7 @@ internal sealed class PetMenu : Window
             {
                 if (preferences.ShowReset == value) return;
                 preferences.ShowReset = value;
+                submittedMessage = false;
                 messageEditor.Clear();
                 changeSettings(true);
             }));
@@ -251,8 +267,14 @@ internal sealed class PetMenu : Window
 
     public void BeginOpenAnimation()
     {
+        bool freshOpen = revealState == RevealState.Hidden;
         pendingCloseCallback = null;
         revealState = RevealState.Opening;
+        if (freshOpen)
+        {
+            nextIdleLineAt = 0;
+            UpdateMessageCaption();
+        }
         panelRoot.Opacity = 1;
         panelRoot.IsHitTestVisible = true;
         revealClock.Restart();
@@ -353,6 +375,7 @@ internal sealed class PetMenu : Window
         messageWasVisible = visible;
         if (speech == next && !openingDuringReaction) return;
         speech = next;
+        if (next == PetSpeech.Normal) nextIdleLineAt = 0;
         if (!visible)
         {
             UpdateMessageCaption();
@@ -376,9 +399,18 @@ internal sealed class PetMenu : Window
 
     private void UpdateMessageCaption(string leavingEdit = "")
     {
-        string line = messageEditor.Text.Length == 0 && (revealWhileEditing || !messageEditor.IsKeyboardFocusWithin)
-            ? PetDialogue.Text(speech) : "";
-        messageCaption.ShowText(line, MessageTime, ShowsMessage, leavingEdit);
+        double now = MessageTime;
+        bool editing = messageEditor.IsKeyboardFocusWithin;
+        bool show = messageEditor.Text.Length == 0 && (revealWhileEditing || !editing);
+        if (show && speech == PetSpeech.Normal && now >= nextIdleLineAt &&
+            !preferences.ShowQuota && !preferences.ShowReset && !InSettings && !IsClosing &&
+            (IsVisible || revealState == RevealState.Opening))
+        {
+            idleLine = PetDialogue.PickIdle(Random.Shared, idleLine, submittedMessage && !editing);
+            if (!editing) submittedMessage = false;
+            nextIdleLineAt = now + Random.Shared.Next(25, 46);
+        }
+        messageCaption.ShowText(show ? PetDialogue.Text(speech, idleLine) : "", now, ShowsMessage, leavingEdit);
     }
 
     public void SetViewOffsets(double from, double to)
@@ -422,7 +454,14 @@ internal sealed class PetMenu : Window
         AdvanceReveal();
         if (!IsVisible) return;
         activeQuota?.Advance();
-        if (messageCaption.IsVisible) messageCaption.Advance(MessageTime);
+        if (messageCaption.IsVisible)
+        {
+            double now = MessageTime;
+            if (speech == PetSpeech.Normal && now >= nextIdleLineAt && ShowsMessage && !IsClosing &&
+                !messageEditor.IsKeyboardFocusWithin && messageEditor.Text.Length == 0)
+                UpdateMessageCaption();
+            messageCaption.Advance(now);
+        }
         if (!IsTransitioning) return;
         double elapsed = viewClock.Elapsed.TotalSeconds;
         if (elapsed < FadeOutTime)
@@ -484,6 +523,7 @@ internal sealed class PetMenu : Window
 
     private void ApplyView(bool settings)
     {
+        if (!settings && InSettings) nextIdleLineAt = 0;
         title.Text = settings ? "设置" : PetWindow.DisplayName;
         Title = settings ? "设置" : PetWindow.DisplayName + " · 状态";
         settingsView.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
