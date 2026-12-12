@@ -12,10 +12,11 @@ internal sealed class FarewellDissolve : FrameworkElement
     private const int GridW = (int)DragonArt.ArtWidth;   // 402
     private const int GridH = (int)DragonArt.ArtHeight;  // 324
     private const double ChestY = 176.0;                 // Chest height in Art coords
-    private const double PreGlowDuration = 0.12;         // Soft foot-glow & initial digits before upward sweep
+    private const double DissolvePreGlow = 0.12;         // Soft foot-glow & initial digits before upward sweep
     private const double DissolveDuration = 3.40;        // Slower constant-speed sweep from feet to top
-    private const double SweepEnd = PreGlowDuration + DissolveDuration;
-    private const double MaxEnd = 4.75;
+    private const double AppearPreGlow = 0.08;           // Brief foot-glow before startup materialize sweep
+    private const double AppearDuration = 1.55;          // Crisp bottom-to-top startup materialize sweep
+    private const double MaxTailTime = 1.20;
 
     private static readonly Typeface DigitFace = new(new FontFamily("Consolas, Cascadia Mono, Segoe UI"),
         FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -37,6 +38,10 @@ internal sealed class FarewellDissolve : FrameworkElement
     private double chestTriggerTime = 1.0;
     private double elapsed, lastCutY;
     private double spawnBudget;
+    private double preGlowDuration = DissolvePreGlow;
+    private double sweepDuration = DissolveDuration;
+    private double sweepEnd = DissolvePreGlow + DissolveDuration;
+    private bool isAppear;
     private bool running;
     private double activeCutY;
     private double frontierGlow;
@@ -60,17 +65,26 @@ internal sealed class FarewellDissolve : FrameworkElement
     }
 
     internal bool IsActive => running;
-    internal bool IsFinished => running && elapsed >= SweepEnd && (particles.Count == 0 || elapsed >= MaxEnd);
+    internal bool IsAppear => isAppear;
+    internal bool IsFinished => running && elapsed >= sweepEnd && (particles.Count == 0 || elapsed >= sweepEnd + MaxTailTime);
 
-    internal double CurrentSmile => Smooth(Math.Clamp((elapsed - chestTriggerTime) / 0.34, 0, 1));
-    internal double CurrentHeadTilt => 8.2 * Smooth(Math.Clamp((elapsed - (chestTriggerTime - 0.06)) / 0.46, 0, 1));
+    internal double CurrentSmile => isAppear ? 0 : Smooth(Math.Clamp((elapsed - chestTriggerTime) / 0.34, 0, 1));
+    internal double CurrentHeadTilt => isAppear ? 0 : 8.2 * Smooth(Math.Clamp((elapsed - (chestTriggerTime - 0.06)) / 0.46, 0, 1));
     internal double CurrentCutY => activeCutY;
 
-    internal void Start(DragonArt art)
+    internal void StartAppear(DragonArt art) => StartCore(art, appear: true);
+
+    internal void Start(DragonArt art) => StartCore(art, appear: false);
+
+    private void StartCore(DragonArt art, bool appear)
     {
+        isAppear = appear;
+        preGlowDuration = appear ? AppearPreGlow : DissolvePreGlow;
+        sweepDuration = appear ? AppearDuration : DissolveDuration;
+        sweepEnd = preGlowDuration + sweepDuration;
         CaptureSilhouette(art);
         double span = Math.Max(1.0, startY - endY);
-        chestTriggerTime = PreGlowDuration + DissolveDuration * Math.Clamp((startY - ChestY) / span, 0.2, 0.7);
+        chestTriggerTime = preGlowDuration + sweepDuration * Math.Clamp((startY - ChestY) / span, 0.2, 0.7);
         particles.Clear();
         elapsed = 0;
         activeCutY = startY;
@@ -93,11 +107,11 @@ internal sealed class FarewellDissolve : FrameworkElement
         double sweepTravel = Math.Max(0, lastCutY - cutY);
         lastCutY = cutY;
 
-        // Compute frontier glow intensity (soft 0.12s fade-in at feet, steady sweep, clean fade-out at top)
-        if (elapsed < SweepEnd)
+        // Compute frontier glow intensity (soft fade-in at feet, steady sweep, clean fade-out at top)
+        if (elapsed < sweepEnd)
         {
-            double fadeIn = Smooth(Math.Clamp(elapsed / PreGlowDuration, 0, 1));
-            double fadeOut = 1 - Smooth(Math.Clamp((elapsed - (SweepEnd - 0.12)) / 0.12, 0, 1));
+            double fadeIn = Smooth(Math.Clamp(elapsed / preGlowDuration, 0, 1));
+            double fadeOut = 1 - Smooth(Math.Clamp((elapsed - (sweepEnd - 0.12)) / 0.12, 0, 1));
             frontierGlow = fadeIn * fadeOut;
         }
         else
@@ -127,13 +141,19 @@ internal sealed class FarewellDissolve : FrameworkElement
             particles[i] = p;
         }
 
-        // Spawn purple digits: gentle initial sparkle during PreGlow, then steady along constant-speed sweep
-        if (elapsed < SweepEnd && alphaGrid is not null)
+        // Spawn purple digits: gentle initial sparkle during pre-glow, then steady along constant-speed sweep
+        if (elapsed < sweepEnd && alphaGrid is not null)
         {
-            spawnBudget += elapsed < PreGlowDuration ? delta * 45.0 : sweepTravel * 1.25;
+            spawnBudget += elapsed < preGlowDuration ? delta * 45.0 : sweepTravel * (isAppear ? 0.95 : 1.25);
             int toSpawn = (int)spawnBudget;
             spawnBudget -= toSpawn;
             if (toSpawn > 0) SpawnAlongRow(cutY, toSpawn);
+        }
+
+        if (isAppear && IsFinished)
+        {
+            running = false;
+            Visibility = Visibility.Collapsed;
         }
 
         InvalidateVisual();
@@ -141,8 +161,8 @@ internal sealed class FarewellDissolve : FrameworkElement
 
     private double SampleCutY(double t)
     {
-        if (t <= PreGlowDuration) return startY;
-        double u = Math.Clamp((t - PreGlowDuration) / DissolveDuration, 0, 1);
+        if (t <= preGlowDuration) return startY;
+        double u = Math.Clamp((t - preGlowDuration) / sweepDuration, 0, 1);
         return startY + (endY - startY) * u;
     }
 

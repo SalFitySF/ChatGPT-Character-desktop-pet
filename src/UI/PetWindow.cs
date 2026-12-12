@@ -98,6 +98,7 @@ internal sealed class PetWindow : Window
         Loaded += (_, _) =>
         {
             PlaceInitially();
+            StartStartupAppear();
             menuTimer.Start();
             CompositionTarget.Rendering += RenderFrame;
         };
@@ -287,24 +288,28 @@ internal sealed class PetWindow : Window
             refreshSurfaceScale = false;
             art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         }
-        Point? pointer = hasCursor && !farewell.IsActive ? art.PointFromScreen(screenPoint) : null;
+        Point? pointer = hasCursor && !(farewell.IsActive && !farewell.IsAppear) ? art.PointFromScreen(screenPoint) : null;
         AdvanceFallingPendant(wallNow);
-        if (exiting && !farewell.IsActive && wallNow >= farewellStartAt)
+        if (exiting && !(farewell.IsActive && !farewell.IsAppear) && wallNow >= farewellStartAt)
             StartFarewellDissolve();
         double artNow = ArtTime(wallNow);
         if (farewell.IsActive)
         {
             farewell.Advance(delta);
-            art.SetFarewell(farewell.CurrentSmile, farewell.CurrentHeadTilt, farewell.CurrentCutY);
+            if (farewell.IsActive)
+                art.SetFarewell(farewell.CurrentSmile, farewell.CurrentHeadTilt, farewell.CurrentCutY, farewell.IsAppear);
+            else
+                art.SetFarewell(0, 0, null);
         }
-        art.SetDragFace(farewell.IsActive ? DragFace.None : dragExpression.At(artNow, IsRebounding(wallNow)),
+        bool suppressDragFace = farewell.IsActive && !farewell.IsAppear;
+        art.SetDragFace(suppressDragFace ? DragFace.None : dragExpression.At(artNow, IsRebounding(wallNow)),
             artNow, dragExpression.DizzyUntil, immediateReboundFace);
-        art.Advance(artNow, delta, pointer, pointerWind: !farewell.IsActive && hasCursor && pressed is null,
-            pendantTarget: !farewell.IsActive && pendantGaze is Point target ? art.PointFromScreen(target) : null);
+        art.Advance(artNow, delta, pointer, pointerWind: !suppressDragFace && hasCursor && pressed is null,
+            pendantTarget: !suppressDragFace && pendantGaze is Point target ? art.PointFromScreen(target) : null);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
         AdvanceMenuAndCard(wallNow);
-        if (farewell.IsFinished && !menu.IsVisible) Close();
+        if (exiting && farewell.IsFinished && !menu.IsVisible) Close();
     }
 
     private void AdvanceFallingPendant(double wallNow)
@@ -432,9 +437,19 @@ internal sealed class PetWindow : Window
         }
     }
 
+    private void StartStartupAppear()
+    {
+        if (lifetime.IsCancellationRequested || exiting) return;
+        refreshSurfaceScale = false;
+        art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        art.Advance(0, 1.0 / 60, null, pointerWind: false, pendantTarget: null);
+        farewell.StartAppear(art);
+        art.SetFarewell(0, 0, farewell.CurrentCutY, appearFromBottom: true);
+    }
+
     private void StartFarewellDissolve()
     {
-        if (lifetime.IsCancellationRequested || farewell.IsActive) return;
+        if (lifetime.IsCancellationRequested || (farewell.IsActive && !farewell.IsAppear)) return;
         art.IsHitTestVisible = false;
         farewell.Start(art);
         art.SetFarewell(farewell.CurrentSmile, farewell.CurrentHeadTilt, farewell.CurrentCutY);

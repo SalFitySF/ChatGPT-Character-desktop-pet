@@ -366,7 +366,7 @@ internal sealed class DragonArt : FrameworkElement
         return true;
     }
 
-    internal void SetFarewell(double smile, double headTiltDegrees, double? dissolveCutY)
+    internal void SetFarewell(double smile, double headTiltDegrees, double? dissolveCutY, bool appearFromBottom = false)
     {
         farewellSmile = Math.Clamp(smile, 0, 1);
         farewellHeadTilt = headTiltDegrees;
@@ -388,8 +388,10 @@ internal sealed class DragonArt : FrameworkElement
             };
         }
         const double feather = 11.0;
-        dissolveStopOpaque!.Offset = (cutY - feather) / ArtHeight;
-        dissolveStopClear!.Offset = (cutY + feather) / ArtHeight;
+        dissolveStopOpaque!.Color = appearFromBottom ? Colors.Transparent : Colors.Black;
+        dissolveStopClear!.Color = appearFromBottom ? Colors.Black : Colors.Transparent;
+        dissolveStopOpaque.Offset = (cutY - feather) / ArtHeight;
+        dissolveStopClear.Offset = (cutY + feather) / ArtHeight;
         if (!ReferenceEquals(OpacityMask, dissolveMask)) OpacityMask = dissolveMask;
     }
 
