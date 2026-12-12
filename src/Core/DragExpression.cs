@@ -50,4 +50,12 @@ internal sealed class DragExpression
         now < dizzyUntil ? DragFace.Dizzy : caught ? DragFace.Caught : inRebound ? DragFace.Rebound : DragFace.None;
 
     internal double DizzyUntil => dizzyUntil;
+
+    internal void Interrupt(double now)
+    {
+        dizzyUntil = double.NegativeInfinity;
+        caught = false;
+        fastDuration = distanceTraveled = 0;
+        sampleTime = now;
+    }
 }
