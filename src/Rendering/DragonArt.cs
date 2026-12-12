@@ -11,6 +11,7 @@ internal sealed class DragonArt : FrameworkElement
     public const double BodyWidth = 234;
     public const double ArtWidth = BodyWidth + 168;
     public const double ArtHeight = 324;
+    internal const double DissolveFeather = 18;
     internal const double AttackWingLength = 2.65;
     private const double AttackWingDownPose = -.73;
     private const double AttackWingUpPose = .72;
@@ -392,9 +393,14 @@ internal sealed class DragonArt : FrameworkElement
     {
         farewellSmile = Math.Clamp(smile, 0, 1);
         farewellHeadTilt = headTiltDegrees;
-        if (dissolveCutY is not double cutY)
+        if (dissolveCutY is not double cutY || cutY >= ArtHeight + DissolveFeather)
         {
             if (OpacityMask is not null) OpacityMask = null;
+            return;
+        }
+        if (cutY <= -DissolveFeather)
+        {
+            if (OpacityMask != Brushes.Transparent) OpacityMask = Brushes.Transparent;
             return;
         }
         if (dissolveMask is null)
@@ -409,11 +415,8 @@ internal sealed class DragonArt : FrameworkElement
                 GradientStops = { dissolveStopOpaque, dissolveStopClear }
             };
         }
-        const double feather = 18.0;
-        dissolveStopOpaque!.Color = Colors.Black;
-        dissolveStopClear!.Color = Colors.Transparent;
-        dissolveStopOpaque.Offset = (cutY - feather) / ArtHeight;
-        dissolveStopClear.Offset = (cutY + feather) / ArtHeight;
+        dissolveStopOpaque!.Offset = (cutY - DissolveFeather) / ArtHeight;
+        dissolveStopClear!.Offset = (cutY + DissolveFeather) / ArtHeight;
         if (!ReferenceEquals(OpacityMask, dissolveMask)) OpacityMask = dissolveMask;
     }
 

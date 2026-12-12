@@ -144,8 +144,8 @@ internal static partial class PetDialogue
     internal static string Text(PetSpeech speech, string idleLine) => speech switch
     {
         PetSpeech.WatchingTail => "咦？我没让你摇呀……",
-        PetSpeech.WindChime => "（发坠晃了晃。原来是风呀）",
-        PetSpeech.WingPractice => "左边，右边……好，一起！",
+        PetSpeech.WindChime => "（欸……？原来是风呀）",
+        PetSpeech.WingPractice => "左边，右边……呼呼……",
         PetSpeech.Listening => "嘘……你也听见了吗？",
         PetSpeech.Sleepy => "（点了点头，假装刚才是在赞同你）",
         PetSpeech.Bonk => "呜……痛……",

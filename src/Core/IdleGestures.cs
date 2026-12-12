@@ -10,12 +10,13 @@ internal sealed class IdleGestures(Random random)
     private readonly IdleAction[] bag = [IdleAction.Tail, IdleAction.Breeze, IdleAction.Wings, IdleAction.Listen, IdleAction.Doze];
     private int remaining;
     private IdleAction current, previous;
-    private double started, next = random.Next(12, 23);
+    private double started, next = Delay(random);
     private double interrupted = double.PositiveInfinity;
+    private static int Delay(Random random) => random.Next(60, 121);
 
     internal void Yield(double now, bool immediate = false)
     {
-        next = Math.Max(next, now + 12);
+        next = Math.Max(next, now + 60);
         if (current == IdleAction.None) return;
         if (immediate) current = IdleAction.None;
         else interrupted = Math.Min(interrupted, now);
@@ -39,7 +40,8 @@ internal sealed class IdleGestures(Random random)
             current = previous = bag[--remaining];
             started = now;
             interrupted = double.PositiveInfinity;
-            next = now + IdlePose.Duration(current) + random.Next(28, 53);
+            // The interval is measured between starts, regardless of gesture length.
+            next = now + Delay(random);
         }
         if (current == IdleAction.None) return default;
         return new(current, now - started, 1 - IdlePose.Ease((now - interrupted) / .18));

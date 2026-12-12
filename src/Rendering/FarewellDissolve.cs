@@ -72,7 +72,19 @@ internal sealed class FarewellDissolve : FrameworkElement
 
     internal double CurrentSmile => isAppear ? 0 : Smooth(Math.Clamp((elapsed - chestTriggerTime) / 0.34, 0, 1));
     internal double CurrentHeadTilt => isAppear ? 0 : 8.2 * Smooth(Math.Clamp((elapsed - (chestTriggerTime - 0.06)) / 0.46, 0, 1));
-    internal double CurrentCutY => activeCutY;
+    // Keep the glow on the sampled silhouette, but let the soft mask clear the entire
+    // stage at both ends, including a moving tuft or a tilted head during the farewell.
+    internal double CurrentCutY
+    {
+        get
+        {
+            const double margin = DragonArt.DissolveFeather + 2;
+            double edge = Math.Clamp((startY - endY) / 2, 1, 42);
+            double top = Smooth(Math.Clamp(1 - (activeCutY - endY) / edge, 0, 1));
+            double bottom = Smooth(Math.Clamp(1 - (startY - activeCutY) / edge, 0, 1));
+            return activeCutY - (endY + margin) * top + (GridH - startY + margin) * bottom;
+        }
+    }
 
     internal void StartAppear(DragonArt art) => StartCore(art, appear: true);
 
