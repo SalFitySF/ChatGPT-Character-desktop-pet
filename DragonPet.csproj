@@ -9,7 +9,7 @@
     <Product>GPT 桌宠</Product>
     <ApplicationManifest>src/App/DragonPet.manifest</ApplicationManifest>
     <ApplicationIcon>assets/GPT.ico</ApplicationIcon>
-    <Version>0.22.0</Version>
+    <Version>0.22.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="assets/GPT-front.png" LogicalName="DragonPet.Character.png" />

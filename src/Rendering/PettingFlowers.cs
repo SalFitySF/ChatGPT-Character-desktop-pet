@@ -6,6 +6,7 @@ namespace DragonPet;
 
 internal sealed class PettingFlowers
 {
+    private const double BloomInterval = .75, BloomLifetime = 1.88;
     private readonly DrawingGroup[] blooms = new DrawingGroup[4];
     private readonly MatrixTransform[] poses = new MatrixTransform[4];
     internal DrawingGroup Drawing { get; } = new() { Opacity = 0 };
@@ -46,15 +47,16 @@ internal sealed class PettingFlowers
     {
         if (Drawing.Opacity != weight) Drawing.Opacity = weight;
         if (weight == 0) return;
+        double cycle = BloomInterval * blooms.Length;
         for (int i = 0; i < blooms.Length; i++)
         {
-            double t = (elapsed - .47 * i) / 1.88;
-            if (t < 0)
+            double age = (elapsed - BloomInterval * i) % cycle;
+            if (age < 0 || age >= BloomLifetime)
             {
                 blooms[i].Opacity = 0;
                 continue;
             }
-            t -= Math.Floor(t);
+            double t = age / BloomLifetime;
             int side = i % 2 == 0 ? -1 : 1;
             double appear = IdlePose.Ease(t / .13);
             double fade = IdlePose.Ease((1 - t) / .32);

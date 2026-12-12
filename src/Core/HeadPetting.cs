@@ -8,7 +8,7 @@ internal sealed class HeadPetting
 {
     private const double HalfWidth = 68, Stroke = 18;
     private const int RequiredStrokes = 3 * 2;
-    private const double Pause = .85, Away = .42;
+    private const double MotionStep = 2.25, Pause = 1.05, Away = .42;
     private double extreme, lastMotionX, lastMotion, lastContact;
     private int direction, strokes;
     private bool tracking;
@@ -47,7 +47,7 @@ internal sealed class HeadPetting
                 }
                 // Count only a reversal that travels far enough from the previous extreme.
                 // Tiny cursor tremors neither count as strokes nor keep the pose alive.
-                if (Math.Abs(x - lastMotionX) >= 3)
+                if (Math.Abs(x - lastMotionX) >= MotionStep)
                 {
                     lastMotionX = x;
                     lastMotion = now;
