@@ -223,6 +223,9 @@ internal sealed class DragonArt : FrameworkElement
     private double fringeBend, fringeVelocity, fringeTip, fringeTipVelocity;
     private double blinkStart = double.NegativeInfinity;
     private double nextBlink = 2.6 + Random.Shared.NextDouble() * 2.1;
+    private double farewellSmile, farewellHeadTilt;
+    private LinearGradientBrush? dissolveMask;
+    private GradientStop? dissolveStopOpaque, dissolveStopClear;
 
     public DragonArt()
     {
@@ -276,6 +279,7 @@ internal sealed class DragonArt : FrameworkElement
         pose.Children.Add(openingEyes);
         pose.Children.Add(eyeArtwork.Dizzy);
         pose.Children.Add(eyeArtwork.Blink.Drawing);
+        pose.Children.Add(eyeArtwork.Happy);
 
         var surprisedMouth = new GeometryDrawing(Color("#D88B9C"), new Pen(Color("#6E4A55"), 3),
             new EllipseGeometry(new Point(525, 582), 8, 10));
@@ -362,6 +366,33 @@ internal sealed class DragonArt : FrameworkElement
         return true;
     }
 
+    internal void SetFarewell(double smile, double headTiltDegrees, double? dissolveCutY)
+    {
+        farewellSmile = Math.Clamp(smile, 0, 1);
+        farewellHeadTilt = headTiltDegrees;
+        if (dissolveCutY is not double cutY)
+        {
+            if (OpacityMask is not null) OpacityMask = null;
+            return;
+        }
+        if (dissolveMask is null)
+        {
+            dissolveStopOpaque = new GradientStop(Colors.Black, 1);
+            dissolveStopClear = new GradientStop(Colors.Transparent, 1);
+            dissolveMask = new LinearGradientBrush
+            {
+                MappingMode = BrushMappingMode.Absolute,
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(0, ArtHeight),
+                GradientStops = { dissolveStopOpaque, dissolveStopClear }
+            };
+        }
+        const double feather = 11.0;
+        dissolveStopOpaque!.Offset = (cutY - feather) / ArtHeight;
+        dissolveStopClear!.Offset = (cutY + feather) / ArtHeight;
+        if (!ReferenceEquals(OpacityMask, dissolveMask)) OpacityMask = dissolveMask;
+    }
+
     internal void SetDisplayScale(double scale)
     {
         double pixelsPerArtworkUnit = scale * SpriteScale;
@@ -435,14 +466,18 @@ internal sealed class DragonArt : FrameworkElement
     public void Advance(double now, double delta, Point? pointer, bool pointerWind = true, Point? pendantTarget = null)
     {
         time = now;
+        double calm = 1 - farewellSmile;
         double headElapsed = Elapsed(Reaction.Head);
         double hop = Lift(Elapsed(Reaction.Body)), headTap = Lift(headElapsed);
         double happy = Elapsed(Reaction.TailHappy);
         var (rebound, caught, dizzy) = DragFaceOpacity(now);
+        rebound *= calm;
+        caught *= calm;
+        dizzy *= calm;
         double ordinaryFace = Math.Clamp(1 - rebound - caught - dizzy, 0, 1);
         double dizzyTime = Math.Max(0, now - dizzyStarted);
-        double tailLook = TailLook(happy) * Math.Min(ordinaryFace, FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.TailHappy)));
-        double bob = Math.Sin(time * 2.5) * 5 - 43 * hop - 9 * headTap - 7 * Lift(Elapsed(Reaction.Notice));
+        double tailLook = TailLook(happy) * Math.Min(ordinaryFace, FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.TailHappy))) * calm;
+        double bob = (Math.Sin(time * 2.5) * 5 - 43 * hop - 9 * headTap - 7 * Lift(Elapsed(Reaction.Notice))) * (.35 + .65 * calm);
         bodyPose.Matrix = new Matrix(1, 0, 0, 1, 0, bob);
 
         double wingElapsed = Elapsed(Reaction.Wing);
@@ -450,15 +485,15 @@ internal sealed class DragonArt : FrameworkElement
         var attack = SampleAttack(hornElapsed);
         double pendantOpacity = pendantClicks.Update(now);
         Speech = CurrentSpeech(now);
-        double pendantFace = Math.Min(ordinaryFace, FadeInterruptedFace(now, pendantFaceInterruptedAt));
+        double pendantFace = Math.Min(ordinaryFace, FadeInterruptedFace(now, pendantFaceInterruptedAt)) * calm;
         double surprise = pendantFace * (1 - pendantOpacity) * Smooth(Math.Clamp((now - pendantDetachedAt) / PendantExpressionFadeIn, 0, 1));
-        double hornFace = FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Horn));
+        double hornFace = FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Horn)) * calm;
         double coldFace = Math.Min(ordinaryFace - surprise, hornFace);
         pendant.Drawing.Opacity = pendantOpacity;
         pendantExpression.Opacity = surprise;
         double wind = fringeSweep.Sample(time, pointerWind ? pointer : null);
         double wingBeat = AttackWingBeat(AttackWingTime(hornElapsed, 0));
-        double headShake = 2.7 * Math.Sin(dizzyTime * Math.Tau / DizzyHeadPeriod) * dizzy;
+        double headShake = 2.7 * Math.Sin(dizzyTime * Math.Tau / DizzyHeadPeriod) * dizzy + farewellHeadTilt;
         rig.Pose(time, delta, hop, headTap, wingBeat + WingBeat(wingElapsed), wind, tailLook, headShake);
         double flame = Elapsed(Reaction.TailFlame);
         double tuck = Elapsed(Reaction.Tail);
@@ -472,19 +507,19 @@ internal sealed class DragonArt : FrameworkElement
         GrowWingSpurs(attack.Wings, wingBeat);
         MoveHair(delta, wind);
         AnimateCowlick(Elapsed(Reaction.Cowlick), Math.Min(ordinaryFace - surprise,
-            FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Cowlick))));
+            FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Cowlick))) * calm);
         pendant.Advance(delta);
         AnimateEars();
         AnimateEyes(pointer, delta, tailLook, tailTip, pendantTarget, surprise, dizzy);
-        blush.Opacity = (1 - attack.Blush * coldFace) * (1 - .3 * surprise);
-        mouth.Opacity = Math.Max(0, ordinaryFace - surprise - Math.Max(puzzled.Opacity, attack.Smirk * coldFace));
+        blush.Opacity = Math.Min(1, (1 - attack.Blush * coldFace) * (1 - .3 * surprise) + farewellSmile);
+        mouth.Opacity = Math.Max(farewellSmile, Math.Max(0, ordinaryFace - surprise - Math.Max(puzzled.Opacity, attack.Smirk * coldFace)));
         brows.Opacity = Math.Min(1, mouth.Opacity + rebound + dizzy);
         reboundMouth.Opacity = rebound;
         caughtExpression.Opacity = caught;
         dizzyMouth.Opacity = dizzy;
         attackShadow.Opacity = attack.Shadow * coldFace;
         glower.Opacity = attack.Smirk * coldFace;
-        eyeArtwork.SetExpression(attack.Eyes * coldFace, dizzy, dizzyTime * DizzyEyeDegreesPerSecond % 360);
+        eyeArtwork.SetExpression(attack.Eyes * coldFace, dizzy, dizzyTime * DizzyEyeDegreesPerSecond % 360, farewellSmile);
         MoveFringe(delta, wind);
 
         spark.Opacity = headElapsed < .47 ? Math.Sin(Math.PI * headElapsed / .47) : 0;
@@ -661,14 +696,14 @@ internal sealed class DragonArt : FrameworkElement
         }
         eyeArtwork.Look(look);
 
-        if (dragFace != DragFace.Dizzy && dragFace != DragFace.Rebound && dizzy == 0 && time >= nextBlink && PendantAvailable && !reactions.IsOccupied(PetParts.Face, time))
+        if (farewellSmile == 0 && dragFace != DragFace.Dizzy && dragFace != DragFace.Rebound && dizzy == 0 && time >= nextBlink && PendantAvailable && !reactions.IsOccupied(PetParts.Face, time))
         {
             blinkStart = time;
             nextBlink = time + 2.5 + Random.Shared.NextDouble() * 4;
         }
         double elapsed = time - blinkStart;
         double blink = PendantAvailable ? BlinkProgress(elapsed) : 0;
-        openingEyes.Opacity = eyeArtwork.Blink.Show(blink, 1 - dizzy);
+        openingEyes.Opacity = eyeArtwork.Blink.Show(blink, (1 - dizzy) * (1 - farewellSmile));
     }
 
     internal static double WingBeat(double elapsed) => elapsed switch

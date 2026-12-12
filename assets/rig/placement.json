@@ -232,6 +232,12 @@
     "x": 408, "y": 475, "width": 75, "height": 79
   },
   {
+    "name": "eye-happy",
+    "source": "eye-happy",
+    "frame": [638, 172, 855, 303],
+    "x": 357, "y": 486, "width": 136, "height": 48.2
+  },
+  {
     "name": "mouth-caught",
     "source": "drag-face-atlas",
     "frame": [1032, 334, 104, 59],

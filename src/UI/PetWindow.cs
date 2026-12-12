@@ -16,6 +16,7 @@ internal sealed class PetWindow : Window
 {
     public const string DisplayName = "GPT";
     private readonly DragonArt art = new();
+    private readonly FarewellDissolve farewell = new();
     private readonly Viewbox artView;
     private readonly PetSettings settings;
     private readonly PetMenu menu;
@@ -31,7 +32,7 @@ internal sealed class PetWindow : Window
     private Point? pressed;
     private Point anchor;
     private Reaction pressRegion;
-    private bool dragging, pinned, suppressHover, checkingAccount;
+    private bool dragging, checkingAccount, exiting;
     private Point? lastDragPosition;
     private Point queuedCursor;
     private bool motionQueued, menuPlacementQueued;
@@ -49,8 +50,6 @@ internal sealed class PetWindow : Window
     private int reboundTickPending;
     private double artPausedTotal;
     private double artPauseStarted = double.NaN;
-    private double entered = double.PositiveInfinity;
-    private double outside = double.PositiveInfinity;
     private double nextAccount, nextRender;
     private TimeSpan? lastFrame, lastRenderingSignal;
     private readonly FramePacer framePacer = new();
@@ -67,11 +66,12 @@ internal sealed class PetWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
-        artView = new Viewbox { Child = art, Stretch = Stretch.Uniform, Margin = new Thickness(7) };
+        var stage = new Grid { Width = DragonArt.ArtWidth, Height = DragonArt.ArtHeight, Children = { art, farewell } };
+        artView = new Viewbox { Child = stage, Stretch = Stretch.Uniform, Margin = new Thickness(7) };
         Content = new Canvas { Children = { artView } };
         ApplySize();
 
-        menu = new PetMenu(settings, ChangeSettings, HideMenu, Refresh, Close);
+        menu = new PetMenu(settings, ChangeSettings, HideMenu, Refresh, BeginExit);
         menu.PlacementChanged += QueueMenuPosition;
         menu.SizeChanged += (_, _) => QueueMenuPosition();
         menu.DpiChanged += (_, _) => QueueMenuPosition();
@@ -118,13 +118,7 @@ internal sealed class PetWindow : Window
         save.Tick += (_, _) => { save.Stop(); SettingsSaved(); };
         art.MouseEnter += (_, _) =>
         {
-            entered = clock.Elapsed.TotalSeconds;
-            if (pressed is null && edgeRebound is null) art.Trigger(Reaction.Notice);
-        };
-        art.MouseLeave += (_, _) =>
-        {
-            entered = double.PositiveInfinity;
-            suppressHover = false;
+            if (!exiting && pressed is null && edgeRebound is null) art.Trigger(Reaction.Notice);
         };
         art.MouseLeftButtonDown += BeginPress;
         art.MouseLeftButtonUp += EndPress;
@@ -135,8 +129,11 @@ internal sealed class PetWindow : Window
         };
         art.MouseRightButtonUp += (_, e) =>
         {
-            if (menu.IsVisible && pinned) HideMenu();
-            else ShowMenu(true);
+            if (!exiting)
+            {
+                if (menu.IsOpenOrOpening) HideMenu();
+                else ShowMenu();
+            }
             e.Handled = true;
         };
         DisplaySettingsChangedHandler = (_, _) =>
@@ -289,15 +286,22 @@ internal sealed class PetWindow : Window
             refreshSurfaceScale = false;
             art.SetDisplayScale(.82 * settings.Scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         }
-        Point? pointer = hasCursor ? art.PointFromScreen(screenPoint) : null;
+        Point? pointer = hasCursor && !farewell.IsActive ? art.PointFromScreen(screenPoint) : null;
         AdvanceFallingPendant(wallNow);
         double artNow = ArtTime(wallNow);
-        art.SetDragFace(dragExpression.At(artNow, IsRebounding(wallNow)), artNow, dragExpression.DizzyUntil, immediateReboundFace);
-        art.Advance(artNow, delta, pointer, pointerWind: hasCursor && pressed is null,
-            pendantTarget: pendantGaze is Point target ? art.PointFromScreen(target) : null);
+        if (farewell.IsActive)
+        {
+            farewell.Advance(delta);
+            art.SetFarewell(farewell.CurrentSmile, farewell.CurrentHeadTilt, farewell.CurrentCutY);
+        }
+        art.SetDragFace(farewell.IsActive ? DragFace.None : dragExpression.At(artNow, IsRebounding(wallNow)),
+            artNow, dragExpression.DizzyUntil, immediateReboundFace);
+        art.Advance(artNow, delta, pointer, pointerWind: !farewell.IsActive && hasCursor && pressed is null,
+            pendantTarget: !farewell.IsActive && pendantGaze is Point target ? art.PointFromScreen(target) : null);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
         AdvanceMenuAndCard(wallNow);
+        if (farewell.IsFinished) Close();
     }
 
     private void AdvanceFallingPendant(double wallNow)
@@ -330,24 +334,8 @@ internal sealed class PetWindow : Window
 
     private void Tick(object? sender, EventArgs e)
     {
+        if (exiting || !menu.IsVisible || menu.IsClosing) return;
         double now = clock.Elapsed.TotalSeconds;
-        if (!menu.IsVisible)
-        {
-            if (!suppressHover && pressed is null && art.IsMouseOver && now - entered >= .55)
-                ShowMenu(false);
-            return;
-        }
-
-        if (dragging || edgeRebound is not null || art.IsMouseOver || menu.IsMouseOver || menu.IsQuotaPreviewActive || menu.IsEditingMessage)
-            outside = double.PositiveInfinity;
-        else if (double.IsPositiveInfinity(outside))
-            outside = now;
-        else if (!pinned && !menu.InSettings && !menu.IsTransitioning && now - outside > .55)
-        {
-            HideMenu();
-            return;
-        }
-
         if ((settings.ShowQuota || settings.ShowReset) && !menu.IsQuotaPreviewActive && !checkingAccount && now >= nextAccount)
             ReadAccount();
         if (!dragging && edgeRebound is null && now >= nextRender)
@@ -391,10 +379,9 @@ internal sealed class PetWindow : Window
         if (menu.IsVisible) menu.RenderStatus(account, checkingAccount);
     }
 
-    private void ShowMenu(bool pin)
+    private void ShowMenu()
     {
-        pinned = pin;
-        outside = double.PositiveInfinity;
+        if (exiting) return;
         if (!menu.IsVisible)
         {
             menu.ReturnToStatus();
@@ -403,22 +390,46 @@ internal sealed class PetWindow : Window
             nint menuHandle = new WindowInteropHelper(menu).EnsureHandle();
             var dpi = VisualTreeHelper.GetDpi(this);
             PositionMenuAt(menuHandle, new Size(menu.Width * dpi.DpiScaleX, menu.Height * dpi.DpiScaleY));
+            menu.BeginOpenAnimation();
             menu.Show();
             menu.UpdateLayout();
             PositionMenu();
             menu.Opacity = settings.MenuOpacity;
             return;
         }
+        if (menu.IsClosing) menu.BeginOpenAnimation();
         PositionMenu();
     }
 
     private void HideMenu()
     {
         if (!menu.IsVisible) return;
-        pinned = false;
-        suppressHover = art.IsMouseOver;
-        menu.Hide();
-        menu.ReturnToStatus();
+        menu.BeginCloseAnimation();
+    }
+
+    private void BeginExit()
+    {
+        if (exiting) return;
+        exiting = true;
+        pressed = null;
+        dragging = false;
+        settleAfterPress = false;
+        if (art.IsMouseCaptured) art.ReleaseMouseCapture();
+        StopRebound();
+        fallingCard?.Close();
+        fallingCard = null;
+        if (menu.IsVisible)
+            menu.BeginCloseAnimation(StartFarewellDissolve);
+        else
+            StartFarewellDissolve();
+    }
+
+    private void StartFarewellDissolve()
+    {
+        if (lifetime.IsCancellationRequested || farewell.IsActive) return;
+        art.IsHitTestVisible = false;
+        farewell.Start(art);
+        art.SetFarewell(farewell.CurrentSmile, farewell.CurrentHeadTilt, farewell.CurrentCutY);
     }
 
     private void ChangeSettings(bool updateStatus)
@@ -528,6 +539,7 @@ internal sealed class PetWindow : Window
 
     private void BeginPress(object sender, MouseButtonEventArgs e)
     {
+        if (exiting) return;
         double wallNow = clock.Elapsed.TotalSeconds;
         bool caught = IsRebounding(wallNow);
         settleAfterPress = edgeRebound is not null;
@@ -593,11 +605,7 @@ internal sealed class PetWindow : Window
         if (pressed is not Point origin) return;
         Vector delta = cursor - origin;
         if (!dragging && delta.Length < 6) return;
-        if (!dragging)
-        {
-            if (menu.IsVisible) pinned = true;
-            save.Stop();
-        }
+        if (!dragging) save.Stop();
         dragging = true;
         Point destination = RoundPoint(anchor + delta);
         if (lastDragPosition == destination) return;
@@ -679,9 +687,9 @@ internal sealed class PetWindow : Window
         Point released = WindowOrigin();
         var size = PetDeviceSize();
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        entered = clock.Elapsed.TotalSeconds;
+        double now = clock.Elapsed.TotalSeconds;
         edgeRebound = EdgeRebound.Start(released, ActiveLimits(released, size, dpi), dpi);
-        reboundStarted = edgeRebound is null ? entered : double.NaN;
+        reboundStarted = edgeRebound is null ? now : double.NaN;
         reboundStage = edgeRebound is null ? ReboundStage.None : ReboundStage.Preparing;
         if (edgeRebound is null)
         {

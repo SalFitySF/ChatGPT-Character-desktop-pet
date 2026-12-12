@@ -18,6 +18,7 @@ internal sealed class EyeArtwork
     internal DrawingGroup Open { get; } = new();
     internal DrawingGroup Glow { get; } = new() { Opacity = 0 };
     internal DrawingGroup Dizzy { get; } = new() { Opacity = 0 };
+    internal DrawingGroup Happy { get; } = new() { Opacity = 0 };
     internal BlinkArtwork Blink { get; }
 
     internal EyeArtwork(double spriteWidth)
@@ -40,6 +41,9 @@ internal sealed class EyeArtwork
         rightSpiralTurn = new RotateTransform(0, center.X, center.Y);
         Dizzy.Children.Add(spiral.Draw(leftSpiralTurn));
         Dizzy.Children.Add(new DrawingGroup { Transform = mirror, Children = { spiral.Draw(rightSpiralTurn) } });
+        var happy = RigArtwork.Get("eye-happy");
+        Happy.Children.Add(happy.Draw());
+        Happy.Children.Add(new DrawingGroup { Transform = mirror, Children = { happy.Draw() } });
         Open.Children.Add(BuildEye(normalLeft, null));
         Open.Children.Add(BuildEye(normalRight, mirror));
         Glow.Children.Add(ThroughAperture(BuildIris(litIris, slit, leftIrisOffset, leftPupilOffset, litReflection)));
@@ -64,12 +68,14 @@ internal sealed class EyeArtwork
             Children = { new ImageDrawing(iris.Image, iris.Bounds) } } }
     };
 
-    internal void SetExpression(double attack, double dizzy, double dizzyAngle)
+    internal void SetExpression(double attack, double dizzy, double dizzyAngle, double happy = 0)
     {
-        normalLeft.Opacity = normalRight.Opacity = 1 - attack;
-        Glow.Opacity = attack;
-        Dizzy.Opacity = dizzy;
-        if (dizzy > 0)
+        double nonHappy = 1 - happy;
+        normalLeft.Opacity = normalRight.Opacity = (1 - attack) * nonHappy;
+        Glow.Opacity = attack * nonHappy;
+        Dizzy.Opacity = dizzy * nonHappy;
+        Happy.Opacity = happy;
+        if (dizzy > 0 && nonHappy > 0)
         {
             leftSpiralTurn.Angle = dizzyAngle;
             rightSpiralTurn.Angle = dizzyAngle + 38;

@@ -23,9 +23,19 @@ internal sealed class PetMenu : Window
     private readonly PetSettings preferences;
     private readonly StackPanel body = new();
     private readonly ScrollViewer viewport;
+    private readonly Grid panelRoot;
+    private readonly MenuStarlightOverlay starlight = new();
     private readonly ScaleTransform shellScale = new(1, 1);
     private readonly TranslateTransform viewOffset = new();
     private readonly Stopwatch viewClock = new();
+    private readonly Stopwatch revealClock = new();
+    private readonly LinearGradientBrush revealMask;
+    private readonly GradientStop revealStop0, revealStop1;
+    private enum RevealState { Hidden, Opening, Open, Closing }
+    private RevealState revealState = RevealState.Hidden;
+    private double lastRevealElapsed;
+    private Action? pendingCloseCallback;
+    private const double RevealSweepDuration = .40, CloseSweepDuration = .38, SweepFeather = .085;
     private readonly StackPanel status = new();
     private readonly StackPanel settingsView = new();
     private readonly TextBlock title = Text(PetWindow.DisplayName, 21, White, true);
@@ -174,7 +184,17 @@ internal sealed class PetMenu : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             Content = body, RenderTransform = viewOffset
         };
-        Content = new Grid { ClipToBounds = true, Children = { shell, viewport } };
+        revealStop0 = new GradientStop(Colors.Black, 0);
+        revealStop1 = new GradientStop(Colors.Transparent, 0);
+        revealMask = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new Point(0, Height),
+            EndPoint = new Point(Width, 0),
+            GradientStops = { revealStop0, revealStop1 }
+        };
+        panelRoot = new Grid { Children = { shell, viewport } };
+        Content = new Grid { ClipToBounds = true, Children = { panelRoot, starlight } };
         settingsView.Children.Add(AddSlider("菜单不透明度", .45, 1, settings.MenuOpacity,
             value => { preferences.MenuOpacity = value; changeSettings(false); }));
         settingsView.Children.Add(AddSlider("角色大小", .65, 1.65, settings.Scale,
@@ -211,12 +231,136 @@ internal sealed class PetMenu : Window
 
     public bool InSettings => settingsView.Visibility == Visibility.Visible;
     public bool IsTransitioning => viewClock.IsRunning;
+    public bool IsOpenOrOpening => IsVisible && revealState is RevealState.Opening or RevealState.Open;
+    public bool IsClosing => revealState == RevealState.Closing;
     public bool IsQuotaPreviewActive => activeQuota is not null;
     public bool IsEditingMessage => IsActive && messageEditor.IsKeyboardFocusWithin;
-    public bool CanRefresh => !fallingCard && !IsQuotaPreviewActive && !IsTransitioning && !InSettings;
+    public bool CanRefresh => !fallingCard && !IsQuotaPreviewActive && !IsTransitioning && !InSettings && !IsClosing;
     public (double From, double To) ViewHeights => IsTransitioning && viewSwitched ?
         (startHeight, targetHeight) : (displayedHeight, displayedHeight);
     public event Action? PlacementChanged;
+
+    public void BeginOpenAnimation()
+    {
+        pendingCloseCallback = null;
+        revealState = RevealState.Opening;
+        panelRoot.Opacity = 1;
+        panelRoot.IsHitTestVisible = true;
+        revealClock.Restart();
+        lastRevealElapsed = 0;
+        starlight.Start(closing: false);
+        ApplyDiagonalMask(-SweepFeather, closing: false);
+    }
+
+    public void BeginCloseAnimation(Action? onClosed = null)
+    {
+        if (!IsVisible || revealState == RevealState.Hidden)
+        {
+            onClosed?.Invoke();
+            return;
+        }
+        if (revealState == RevealState.Closing)
+        {
+            pendingCloseCallback += onClosed;
+            return;
+        }
+        pendingCloseCallback = onClosed;
+        revealState = RevealState.Closing;
+        panelRoot.IsHitTestVisible = false;
+        activeQuota?.ResetPreview();
+        revealClock.Restart();
+        lastRevealElapsed = 0;
+        starlight.Start(closing: true);
+        ApplyDiagonalMask(-SweepFeather, closing: true);
+    }
+
+    private Rect CurrentPanelRect()
+    {
+        double h = Math.Clamp(displayedHeight > 0 ? displayedHeight : Height, 1, Height);
+        return new Rect(0, viewOffset.Y, Width, h);
+    }
+
+    private void ApplyDiagonalMask(double front, bool closing)
+    {
+        Rect rect = CurrentPanelRect();
+        revealMask.StartPoint = new Point(rect.Left, rect.Bottom);
+        revealMask.EndPoint = new Point(rect.Right, rect.Top);
+        revealStop0.Color = closing ? Colors.Transparent : Colors.Black;
+        revealStop1.Color = closing ? Colors.Black : Colors.Transparent;
+        revealStop0.Offset = front - SweepFeather;
+        revealStop1.Offset = front + SweepFeather;
+        if (!ReferenceEquals(panelRoot.OpacityMask, revealMask)) panelRoot.OpacityMask = revealMask;
+    }
+
+    private void AdvanceReveal()
+    {
+        if (revealState == RevealState.Hidden) return;
+        double elapsed = revealClock.Elapsed.TotalSeconds;
+        double delta = Math.Clamp(elapsed - lastRevealElapsed, 0, .05);
+        lastRevealElapsed = elapsed;
+        Rect rect = CurrentPanelRect();
+
+        if (revealState == RevealState.Opening)
+        {
+            double raw = Math.Clamp(elapsed / RevealSweepDuration, 0, 1);
+            double eased = raw * raw * (3 - 2 * raw);
+            double front = -SweepFeather + (1 + 2 * SweepFeather) * eased;
+            if (raw < 1)
+            {
+                ApplyDiagonalMask(front, closing: false);
+                double intensity = Math.Sin(Math.PI * Math.Pow(raw, .85));
+                starlight.Update(rect, front, intensity, delta, spawn: raw > .01 && raw < .99);
+            }
+            else
+            {
+                panelRoot.OpacityMask = null;
+                revealState = RevealState.Open;
+                starlight.Update(rect, 1 + SweepFeather, 0, delta, spawn: false);
+            }
+            return;
+        }
+
+        if (revealState == RevealState.Open)
+        {
+            if (starlight.HasActiveSparks)
+                starlight.Update(rect, 1 + SweepFeather, 0, delta, spawn: false);
+            else if (revealClock.IsRunning)
+                revealClock.Reset();
+            return;
+        }
+
+        if (revealState == RevealState.Closing)
+        {
+            double raw = Math.Clamp(elapsed / CloseSweepDuration, 0, 1);
+            double eased = raw * raw * (3 - 2 * raw);
+            double front = -SweepFeather + (1 + 2 * SweepFeather) * eased;
+            if (raw < 1)
+            {
+                ApplyDiagonalMask(front, closing: true);
+                double intensity = Math.Sin(Math.PI * Math.Pow(raw, .85));
+                starlight.Update(rect, front, intensity, delta, spawn: raw > .01 && raw < .99);
+            }
+            else
+            {
+                panelRoot.Opacity = 0;
+                panelRoot.OpacityMask = null;
+                starlight.Update(rect, 1 + SweepFeather, 0, delta, spawn: false);
+                if (!starlight.HasActiveSparks)
+                {
+                    revealState = RevealState.Hidden;
+                    revealClock.Reset();
+                    starlight.Reset();
+                    panelRoot.Opacity = 1;
+                    panelRoot.IsHitTestVisible = true;
+                    Hide();
+                    ReturnToStatus();
+                    var callback = pendingCloseCallback;
+                    pendingCloseCallback = null;
+                    callback?.Invoke();
+                }
+            }
+        }
+    }
 
     private bool ShowsMessage => messageCard.IsVisible && !IsTransitioning && !InSettings &&
         !preferences.ShowQuota && !preferences.ShowReset;
@@ -296,6 +440,8 @@ internal sealed class PetMenu : Window
 
     public void AdvanceView()
     {
+        AdvanceReveal();
+        if (!IsVisible) return;
         activeQuota?.Advance();
         if (messageCaption.IsVisible) messageCaption.Advance(MessageTime);
         if (!IsTransitioning) return;

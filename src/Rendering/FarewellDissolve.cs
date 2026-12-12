@@ -1,0 +1,378 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace DragonPet;
+
+internal sealed class FarewellDissolve : FrameworkElement
+{
+    private const int GridW = (int)DragonArt.ArtWidth;   // 402
+    private const int GridH = (int)DragonArt.ArtHeight;  // 324
+    private const double ChestY = 176.0;                 // Chest / upper bust in Art coords (leaves collar, head & shoulders intact)
+    private const double Phase1End = 1.00;               // Shoes -> chest
+    private const double Phase2End = 1.66;               // Tender chest pause: head tilt + squinting smile
+    private const double Phase3End = 2.54;               // Chest -> face -> hair -> horns dissolve
+    private const double MaxEnd = 3.45;
+
+    private static readonly Typeface DigitFace = new(new FontFamily("Consolas, Cascadia Mono, Segoe UI"),
+        FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Brush[] Palette =
+    [
+        Freeze(Color.FromRgb(0xFA, 0xF1, 0xFF)), // 0: starlight white-lilac
+        Freeze(Color.FromRgb(0xE2, 0xC0, 0xFF)), // 1: bright lilac
+        Freeze(Color.FromRgb(0xB6, 0x7A, 0xFF)), // 2: vibrant violet
+        Freeze(Color.FromRgb(0x88, 0x4A, 0xE2))  // 3: deep purple
+    ];
+    private static readonly Brush HaloBrush = FreezeHalo();
+    private static readonly Brush FrontierCore = FreezeFrontier();
+
+    private readonly FormattedText[,] glyphs = new FormattedText[Palette.Length, 10];
+    private readonly List<DigitParticle> particles = new(180);
+    private readonly Random rng = new();
+    private byte[]? alphaGrid;
+    private double startY = 310, endY = 6;
+    private double elapsed, lastCutY;
+    private double spawnBudget;
+    private bool running;
+    private double activeCutY;
+    private double frontierGlow;
+
+    private struct DigitParticle
+    {
+        public double X, Y, Vx, Vy, Age, Life, Scale, SwayPhase, FlipAt;
+        public int Digit;
+        public int Tier;
+        public bool Flipped;
+    }
+
+    internal FarewellDissolve()
+    {
+        Width = DragonArt.ArtWidth;
+        Height = DragonArt.ArtHeight;
+        IsHitTestVisible = false;
+        Focusable = false;
+        Visibility = Visibility.Collapsed;
+        BuildGlyphCache(1.0);
+    }
+
+    internal bool IsActive => running;
+    internal bool IsFinished => running && elapsed >= Phase3End && (particles.Count == 0 || elapsed >= MaxEnd);
+
+    internal double CurrentSmile => Smooth(Math.Clamp((elapsed - 0.92) / 0.28, 0, 1));
+    internal double CurrentHeadTilt => 8.2 * Smooth(Math.Clamp((elapsed - 0.86) / 0.42, 0, 1));
+    internal double CurrentCutY => activeCutY;
+
+    internal void Start(DragonArt art)
+    {
+        CaptureSilhouette(art);
+        particles.Clear();
+        elapsed = 0;
+        activeCutY = startY;
+        lastCutY = startY;
+        spawnBudget = 0;
+        frontierGlow = 0;
+        running = true;
+        Visibility = Visibility.Visible;
+        InvalidateVisual();
+    }
+
+    internal void Advance(double delta)
+    {
+        if (!running) return;
+        delta = Math.Clamp(delta, 0, 0.05);
+        elapsed += delta;
+
+        double cutY = SampleCutY(elapsed);
+        activeCutY = cutY;
+        double sweepTravel = Math.Max(0, lastCutY - cutY);
+        lastCutY = cutY;
+
+        // Compute frontier glow intensity (fades in at feet, stays luminous through chest/face, fades out at top)
+        if (elapsed < Phase3End)
+        {
+            double fadeIn = Smooth(Math.Clamp(elapsed / 0.12, 0, 1));
+            double fadeOut = 1 - Smooth(Math.Clamp((elapsed - (Phase3End - 0.14)) / 0.14, 0, 1));
+            frontierGlow = fadeIn * fadeOut;
+        }
+        else
+        {
+            frontierGlow = 0;
+        }
+
+        // Update existing rising purple digits
+        for (int i = particles.Count - 1; i >= 0; i--)
+        {
+            var p = particles[i];
+            p.Age += delta;
+            if (p.Age >= p.Life)
+            {
+                particles.RemoveAt(i);
+                continue;
+            }
+            p.X += (p.Vx + Math.Sin(p.Age * 5.2 + p.SwayPhase) * 6.5) * delta;
+            p.Y += p.Vy * delta;
+            p.Vx *= Math.Exp(-1.8 * delta);
+            p.Vy -= 10.0 * delta; // gentle buoyant rise
+            if (!p.Flipped && p.Age >= p.FlipAt)
+            {
+                p.Flipped = true;
+                p.Digit = PickDigit();
+            }
+            particles[i] = p;
+        }
+
+        // Spawn purple digits right along the silhouette pixels dissolving at cutY
+        if (elapsed < Phase3End && alphaGrid is not null)
+        {
+            // Balanced density so individual glowing purple digits stay crisp and airy
+            spawnBudget += sweepTravel * 0.95 + delta * 24.0;
+            int toSpawn = (int)spawnBudget;
+            spawnBudget -= toSpawn;
+            if (toSpawn > 0) SpawnAlongRow(cutY, toSpawn);
+        }
+
+        InvalidateVisual();
+    }
+
+    private double SampleCutY(double t)
+    {
+        if (t <= 0) return startY;
+        if (t < Phase1End)
+        {
+            // Feet -> chest: smooth deceleration into the tender chest moment
+            double u = t / Phase1End;
+            double eased = 1 - Math.Pow(1 - u, 1.65);
+            return startY + (ChestY - startY) * eased;
+        }
+        if (t < Phase2End)
+        {
+            // Gentle slow drift across chest while she tilts her head and smiles warmly
+            double u = (t - Phase1End) / (Phase2End - Phase1End);
+            return ChestY - 12.0 * u;
+        }
+        if (t < Phase3End)
+        {
+            // Chest -> neck -> smiling face -> hair -> horns/cowlick
+            double u = (t - Phase2End) / (Phase3End - Phase2End);
+            double eased = u * u * (3 - 2 * u);
+            return (ChestY - 12.0) + (endY - (ChestY - 12.0)) * eased;
+        }
+        return endY;
+    }
+
+    private void SpawnAlongRow(double cutY, int count)
+    {
+        if (alphaGrid is null || particles.Count >= 240) return;
+        int row = Math.Clamp((int)Math.Round(cutY), 0, GridH - 1);
+        // Gather opaque x coordinates near this row (check row +/- 2 for robustness on thin hair tips)
+        Span<int> candidates = stackalloc int[GridW];
+        int found = 0;
+        for (int x = 0; x < GridW; x++)
+        {
+            if (IsOpaqueNear(x, row)) candidates[found++] = x;
+        }
+        if (found == 0) return;
+
+        // Scale spawn density naturally with the character's width at this height
+        double widthFactor = Math.Clamp(found / 95.0, 0.35, 1.85);
+        int actual = Math.Max(1, (int)Math.Round(count * widthFactor));
+        for (int i = 0; i < actual; i++)
+        {
+            if (particles.Count >= 240) break;
+            int x = candidates[rng.Next(found)];
+            double yJitter = (rng.NextDouble() - 0.5) * 9.0;
+            double r = rng.NextDouble();
+            particles.Add(new DigitParticle
+            {
+                X = x + (rng.NextDouble() - 0.5) * 3.0,
+                Y = cutY + yJitter,
+                Vx = (rng.NextDouble() - 0.5) * 14.0,
+                Vy = -(28.0 + rng.NextDouble() * 44.0),
+                Age = 0,
+                Life = 0.52 + rng.NextDouble() * 0.44,
+                Scale = 0.66 + rng.NextDouble() * 0.52,
+                SwayPhase = rng.NextDouble() * Math.Tau,
+                FlipAt = 0.16 + rng.NextDouble() * 0.32,
+                Digit = PickDigit(),
+                Tier = r < 0.24 ? 0 : r < 0.58 ? 1 : r < 0.85 ? 2 : 3,
+                Flipped = false
+            });
+        }
+    }
+
+    private bool IsOpaqueNear(int x, int row)
+    {
+        if (alphaGrid is null) return false;
+        if (alphaGrid[row * GridW + x] > 48) return true;
+        if (row >= 2 && alphaGrid[(row - 2) * GridW + x] > 48) return true;
+        if (row + 2 < GridH && alphaGrid[(row + 2) * GridW + x] > 48) return true;
+        return false;
+    }
+
+    private int PickDigit()
+    {
+        // Classic digital feel: rich mix of 0/1 plus 2-9
+        return rng.NextDouble() < 0.45 ? rng.Next(2) : rng.Next(10);
+    }
+
+    private void CaptureSilhouette(DragonArt art)
+    {
+        var prevMask = art.OpacityMask;
+        art.OpacityMask = null;
+        var rtb = new RenderTargetBitmap(GridW, GridH, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(art);
+        art.OpacityMask = prevMask;
+
+        var pixels = new byte[GridW * GridH * 4];
+        rtb.CopyPixels(pixels, GridW * 4, 0);
+        alphaGrid = new byte[GridW * GridH];
+        int top = GridH - 1, bottom = 0;
+        for (int y = 0; y < GridH; y++)
+        {
+            int rowOff = y * GridW;
+            for (int x = 0; x < GridW; x++)
+            {
+                byte a = pixels[(rowOff + x) * 4 + 3];
+                alphaGrid[rowOff + x] = a;
+                if (a > 40)
+                {
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                }
+            }
+        }
+        startY = bottom > top ? Math.Min(GridH - 1, bottom + 6) : 310;
+        endY = bottom > top ? Math.Max(0, top - 10) : 6;
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        BuildGlyphCache(newDpi.PixelsPerDip);
+    }
+
+    private void BuildGlyphCache(double pixelsPerDip)
+    {
+        for (int t = 0; t < Palette.Length; t++)
+        for (int d = 0; d < 10; d++)
+        {
+            glyphs[t, d] = new FormattedText(
+                ((char)('0' + d)).ToString(),
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                DigitFace,
+                11.5,
+                Palette[t],
+                pixelsPerDip);
+        }
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        if (!running) return;
+
+        // 1. Soft purple luminous edge hugging opaque silhouette spans right at the active dissolve line
+        if (frontierGlow > 0.01 && alphaGrid is not null)
+        {
+            int row = Math.Clamp((int)Math.Round(activeCutY), 0, GridH - 1);
+            dc.PushOpacity(frontierGlow * 0.85);
+            int spanStart = -1;
+            for (int x = 0; x <= GridW; x++)
+            {
+                bool on = x < GridW && IsOpaqueNear(x, row);
+                if (on && spanStart < 0)
+                {
+                    spanStart = x;
+                }
+                if (!on && spanStart >= 0)
+                {
+                    double w = x - spanStart;
+                    if (w >= 4)
+                    {
+                        var rect = new Rect(spanStart, activeCutY - 8.5, w, 17);
+                        dc.DrawRoundedRectangle(FrontierCore, null, rect, 8, 8);
+                    }
+                    spanStart = -1;
+                }
+            }
+            dc.Pop();
+        }
+
+        // 2. Rising glowing purple digits
+        foreach (var p in particles)
+        {
+            double lifeFrac = Math.Clamp(p.Age / p.Life, 0, 1);
+            double fadeIn = Smooth(Math.Clamp(lifeFrac / 0.14, 0, 1));
+            double fadeOut = 1 - Smooth(Math.Clamp((lifeFrac - 0.36) / 0.64, 0, 1));
+            double alpha = fadeIn * fadeOut;
+            if (alpha <= 0.01) continue;
+
+            // Shift freshly-spawned bright digits gradually into deeper violet as they rise
+            int tier = Math.Min(Palette.Length - 1, p.Tier + (lifeFrac > 0.45 ? 1 : 0));
+            var glyph = glyphs[tier, p.Digit];
+            double halfW = glyph.Width * 0.5;
+            double halfH = glyph.Height * 0.5;
+
+            // Subtle purple glow halo behind brighter digits
+            if (tier <= 1)
+            {
+                double haloR = 7.5 * p.Scale;
+                dc.PushOpacity(alpha * (tier == 0 ? 0.58 : 0.36));
+                dc.DrawEllipse(HaloBrush, null, new Point(p.X, p.Y), haloR, haloR);
+                dc.Pop();
+            }
+
+            dc.PushOpacity(alpha);
+            dc.PushTransform(new MatrixTransform(p.Scale, 0, 0, p.Scale, p.X - halfW * p.Scale, p.Y - halfH * p.Scale));
+            dc.DrawText(glyph, new Point(0, 0));
+            dc.Pop();
+            dc.Pop();
+        }
+    }
+
+    private static double Smooth(double value) => value * value * (3 - 2 * value);
+
+    private static SolidColorBrush Freeze(Color color)
+    {
+        var b = new SolidColorBrush(color);
+        b.Freeze();
+        return b;
+    }
+
+    private static RadialGradientBrush FreezeHalo()
+    {
+        var b = new RadialGradientBrush
+        {
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0xC8, 0xDF, 0xB8, 0xFF), 0),
+                new GradientStop(Color.FromArgb(0x52, 0x99, 0x5A, 0xF0), 0.48),
+                new GradientStop(Color.FromArgb(0x00, 0x73, 0x35, 0xD2), 1)
+            }
+        };
+        b.Freeze();
+        return b;
+    }
+
+    private static LinearGradientBrush FreezeFrontier()
+    {
+        var b = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0x00, 0x98, 0x5C, 0xF2), 0),
+                new GradientStop(Color.FromArgb(0x46, 0xBA, 0x86, 0xFF), 0.30),
+                new GradientStop(Color.FromArgb(0x88, 0xDF, 0xBF, 0xFF), 0.50),
+                new GradientStop(Color.FromArgb(0x42, 0xA8, 0x6C, 0xFA), 0.70),
+                new GradientStop(Color.FromArgb(0x00, 0x7E, 0x42, 0xDD), 1)
+            }
+        };
+        b.Freeze();
+        return b;
+    }
+}
