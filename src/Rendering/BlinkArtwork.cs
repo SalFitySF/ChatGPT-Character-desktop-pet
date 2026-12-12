@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 
@@ -7,78 +6,122 @@ namespace DragonPet;
 
 internal sealed class BlinkArtwork
 {
-    private static readonly string[] LashNames = ["blink-lash-lowering", "blink-lash-half", "blink-lash-narrow", "blink-lash-closed"];
-    private readonly Pose[] poses = new Pose[LashNames.Length];
+    // Each column follows the underside of the ink, from the outer lashes to the inner corner.
+    private const int Columns = 29;
+    private readonly Pose[] poses;
+    private readonly Point[] edge = new Point[Columns];
+    private readonly PathFigure window = new() { IsClosed = true };
+    private readonly PolyLineSegment outline = new();
+    private readonly DrawingGroup visibleEye = new();
+    private double previous = -1;
 
-    private readonly record struct Pose(DrawingGroup Drawing, TranslateTransform Lid);
+    private sealed class Pose
+    {
+        internal readonly Point[] Edge = new Point[Columns];
+        private readonly SpriteMesh.Section[] bind = new SpriteMesh.Section[Columns];
+        private readonly SpriteMesh.Section[] posed = new SpriteMesh.Section[Columns];
+        private readonly SpriteSurface surface;
+        internal DrawingGroup Lash { get; } = new() { Opacity = 0 };
+
+        internal Pose(string name, double tipX, double sidePadding = 0)
+        {
+            var plate = RigArtwork.Get(name);
+            Rect bounds = plate.Bounds;
+            for (int i = 0; i < Columns; i++)
+            {
+                // The longest lash sweeps outward as the lid lowers. Keep that landmark
+                // on the same mesh rib in every pose so it does not fork during a blend.
+                const int tip = 8;
+                double x = i <= tip ? tipX - (tipX - bounds.Left - sidePadding) * (tip - i) / tip :
+                    tipX + (bounds.Right - sidePadding - tipX) * (i - tip) / (Columns - 1 - tip);
+                bind[i] = new(new Point(x, bounds.Top), new Point(x, bounds.Bottom));
+                // Extend the nearest stroke through the transparent sprite padding.
+                double sample = Math.Clamp(x, 365, 489);
+                double y = bounds.Bottom;
+                while (y > bounds.Top && !plate.Hit(new Point(sample, y))) y -= .25;
+                Edge[i] = new Point(x, y);
+            }
+            surface = new SpriteSurface(plate, bind, new Rect(345, 430, 165, 145), 1.5);
+            Lash.Children.Add(surface.Drawing);
+        }
+
+        internal void Align(Point[] target, double opacity)
+        {
+            Lash.Opacity = opacity;
+            if (opacity == 0) return;
+            for (int i = 0; i < Columns; i++)
+            {
+                var delta = target[i] - Edge[i];
+                posed[i] = new(bind[i].First + delta, bind[i].Second + delta);
+            }
+            surface.Update(posed);
+        }
+    }
 
     internal DrawingGroup Drawing { get; } = new() { Opacity = 0 };
 
     internal BlinkArtwork(RigArtwork.Plate whites, Geometry aperture, DrawingGroup leftIris,
         DrawingGroup rightIris, Transform mirror)
     {
-        for (int i = 0; i < poses.Length; i++)
+        poses = [new("eyelash", 405, sidePadding: 7), new("blink-lash-lowering", 397),
+            new("blink-lash-half", 392), new("blink-lash-narrow", 389), new("blink-lash-closed", 388)];
+        window.Segments.Add(outline);
+        for (int i = 0; i < Columns * 2; i++) outline.Points.Add(default);
+        var opening = new PathGeometry { Figures = { window } };
+        DrawingGroup Eye(DrawingGroup iris) => new()
         {
-            var lash = RigArtwork.Get(LashNames[i]);
-            var lid = new TranslateTransform();
-            Geometry? belowLid = i == poses.Length - 1 ? null : TraceOpening(lash, aperture.Bounds, lid);
-            var pair = new DrawingGroup { Opacity = 0,
-                Children = { BuildEye(leftIris, null), BuildEye(rightIris, mirror) } };
-            poses[i] = new Pose(pair, lid);
-            Drawing.Children.Add(pair);
-
-            DrawingGroup BuildEye(DrawingGroup iris, Transform? transform)
-            {
-                var eye = new DrawingGroup();
-                if (transform is not null) eye.Transform = transform;
-                if (belowLid is not null)
-                {
-                    eye.Children.Add(new DrawingGroup { ClipGeometry = aperture, Children = {
-                        new DrawingGroup { ClipGeometry = belowLid, Children = { whites.Draw(), iris } } } });
-                }
-                eye.Children.Add(lash.Draw(lid));
-                return eye;
-            }
-        }
-    }
-
-    private static Geometry TraceOpening(RigArtwork.Plate lash, Rect aperture, Transform lid)
-    {
-        // Keep the clip just inside the lower lash edge so the moving iris meets the ink without a white seam.
-        var shape = new StreamGeometry { Transform = lid };
-        var points = new List<Point>();
-        double floor = aperture.Bottom + 17;
-        for (double x = Math.Floor(aperture.Left) - 1; x <= Math.Ceiling(aperture.Right) + 2; x += 1.5)
-        {
-            double y = lash.Bounds.Bottom - .4;
-            while (y >= lash.Bounds.Top && !lash.Hit(new Point(x, y))) y -= .65;
-            points.Add(new Point(x, y >= lash.Bounds.Top ? y - 1.5 : floor));
-        }
-        using (var context = shape.Open())
-        {
-            context.BeginFigure(new Point(points[0].X, floor), true, true);
-            context.PolyLineTo(points, true, false);
-            context.LineTo(new Point(points[^1].X, floor), true, false);
-        }
-        return shape;
+            ClipGeometry = aperture,
+            Children = { new DrawingGroup { ClipGeometry = opening, Children = { whites.Draw(), iris } } }
+        };
+        visibleEye.Children.Add(Eye(leftIris));
+        visibleEye.Children.Add(new DrawingGroup { Transform = mirror, Children = { Eye(rightIris) } });
+        Drawing.Children.Add(visibleEye);
+        var lashes = new DrawingGroup();
+        foreach (var pose in poses) lashes.Children.Add(pose.Lash);
+        Drawing.Children.Add(lashes);
+        Drawing.Children.Add(new DrawingGroup { Transform = mirror, Children = { lashes } });
     }
 
     internal double Show(double closure, double visibility)
     {
-        double position = closure * poses.Length;
-        int lower = (int)position;
-        double fraction = position - lower;
-        double blend = fraction * fraction * (3 - 2 * fraction);
-        Drawing.Opacity = closure > 0 ? visibility : 0;
-        for (int i = 0; i < poses.Length; i++)
+        if (closure <= 0)
         {
-            int frame = i + 1;
-            double opacity = frame == lower ? 1 - blend : frame == lower + 1 ? blend : 0;
-            var pose = poses[i];
-            pose.Drawing.Opacity = opacity;
-            if (opacity > 0)
-                pose.Lid.Y = Math.Clamp((position - frame) * 16.25, -11, 11);
+            Drawing.Opacity = 0;
+            return visibility;
         }
-        return lower == 0 ? visibility * (1 - blend) : 0;
+        Drawing.Opacity = visibility;
+        if (closure == previous) return 0;
+        previous = closure;
+        double position = closure * (poses.Length - 1);
+        int lower = Math.Min((int)position, poses.Length - 2);
+        double fraction = position - lower;
+        var from = poses[lower];
+        var to = poses[lower + 1];
+
+        // Move one shared aperture continuously. The lower lid rises to meet the lash
+        // at full closure, so there is never a second translucent iris underneath.
+        double lift = Ease((closure - .64) / .36);
+        visibleEye.Opacity = closure < 1 ? 1 : 0;
+        for (int i = 0; i < Columns; i++)
+        {
+            Point anchor = edge[i] = from.Edge[i] + (to.Edge[i] - from.Edge[i]) * fraction;
+            double x = anchor.X;
+            double top = anchor.Y - 3;
+            double lowerArc = 558 - .012 * (x - 438) * (x - 438);
+            outline.Points[i] = new Point(x, top);
+            outline.Points[Columns * 2 - 1 - i] = new Point(x, top + Math.Max(0, lowerArc - top) * (1 - lift));
+        }
+        window.StartPoint = outline.Points[0];
+        // Register the two ink layers before blending. Keep one fully opaque throughout.
+        double blend = Ease(fraction);
+        foreach (var pose in poses)
+            pose.Align(edge, pose == from ? Math.Min(1, 2 * (1 - blend)) : pose == to ? Math.Min(1, 2 * blend) : 0);
+        return 0;
+    }
+
+    private static double Ease(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return t * t * (3 - 2 * t);
     }
 }
