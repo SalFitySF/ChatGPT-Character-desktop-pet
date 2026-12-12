@@ -256,6 +256,7 @@ internal sealed class PetMenu : Window
     public bool IsClosing => revealState == RevealState.Closing;
     public bool IsQuotaPreviewActive => activeQuota is not null;
     public bool IsEditingMessage => IsActive && messageEditor.IsKeyboardFocusWithin;
+    public bool HasMessageDraft => ShowsMessage && (messageEditor.IsKeyboardFocusWithin || messageEditor.Text.Length > 0);
     public bool CanRefresh => !fallingCard && !IsQuotaPreviewActive && !IsTransitioning && !InSettings && !IsClosing;
     public (double From, double To) ViewHeights => IsTransitioning && viewSwitched ?
         (startHeight, targetHeight) : (displayedHeight, displayedHeight);
@@ -379,7 +380,9 @@ internal sealed class PetMenu : Window
         replyDuringReaction = false;
         if (keepReply) return;
         if (next == PetSpeech.Normal) nextIdleLineAt = 0;
-        if (!visible)
+        // An autonomous gesture finishing while the user types must never eat the draft.
+        if (!visible || PetDialogue.IsIdleGesture(next) ||
+            (next == PetSpeech.Normal && PetDialogue.IsIdleGesture(previous)))
         {
             UpdateMessageCaption();
             return;

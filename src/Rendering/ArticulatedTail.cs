@@ -75,12 +75,12 @@ internal sealed class ArticulatedTail
         if (Drawing.Children[0] != surface.Drawing) Drawing.Children[0] = surface.Drawing;
     }
 
-    internal void Pose(double time, double tuck, double flame, double happy)
+    internal void Pose(double time, double tuck, double flame, double happy, double wagWeight = 1)
     {
         double hold = Pulse(tuck, .12, .45, .93, 1.54);
         double tuckTurn = TuckTurn(tuck);
         centers[0] = TuckPivot + Rotate(Bind[0] - TuckPivot, tuckTurn);
-        double wag = Pulse(happy, .08, .32, 1.95, 2.39);
+        double wag = Pulse(happy, .08, .32, 1.95, 2.39) * wagWeight;
         for (int i = 0; i < angles.Length; i++)
         {
             double along = i / (angles.Length - 1.0);

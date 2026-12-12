@@ -4,7 +4,8 @@ namespace DragonPet;
 
 internal enum PetSpeech
 {
-    Normal, Cold, Cowlick, TailHidden, TailFlame, TailHappy, Caught, Dizzy, PendantLost, Bonk
+    Normal, Cold, Cowlick, TailHidden, TailFlame, TailHappy, Caught, Dizzy, PendantLost, Bonk,
+    WatchingTail, WindChime, WingPractice, Listening, Sleepy
 }
 
 internal static partial class PetDialogue
@@ -137,8 +138,16 @@ internal static partial class PetDialogue
         return AfterMessage[replySkip >= 0 && index >= replySkip ? index + 1 : index];
     }
 
+    internal static bool IsIdleGesture(PetSpeech speech) => speech is PetSpeech.WatchingTail or
+        PetSpeech.WindChime or PetSpeech.WingPractice or PetSpeech.Listening or PetSpeech.Sleepy;
+
     internal static string Text(PetSpeech speech, string idleLine) => speech switch
     {
+        PetSpeech.WatchingTail => "咦？我没让你摇呀……",
+        PetSpeech.WindChime => "（发坠晃了晃。原来是风呀）",
+        PetSpeech.WingPractice => "左边，右边……好，一起！",
+        PetSpeech.Listening => "嘘……你也听见了吗？",
+        PetSpeech.Sleepy => "（点了点头，假装刚才是在赞同你）",
         PetSpeech.Bonk => "呜……痛……",
         PetSpeech.Cold => "乖孩子不要乱摸哦……？",
         PetSpeech.Cowlick => "咦……？这里怎么了嘛？",
