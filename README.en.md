@@ -29,9 +29,7 @@ Give that curl another poke. This time you’ll find out what the question mark 
 > 咦……？这里怎么了嘛？<br>
 > Huh…? What’s going on up there?
 
-In [v0.20.1](https://github.com/SalFitySF/ChatGPT-Character-desktop-pet/pull/14) and later, click the text, type `晚安啦` (“nighty-night”), and press Enter. As the letters scatter into violet stars, she might just save the last one for your dreams.
-
-Too early for bed? Try `我回来了` (“I’m back!”) or sweep your cursor back and forth across her bangs. Go too fast over the top of her head, though, and she’ll scrunch up her eyes like this → `><`
+Every now and then, she’ll say a little something to herself… Try clicking the text, writing something of your own, and pressing Enter. As your words scatter into violet stars, perhaps she’ll have something to say back?
 
 She matches familiar phrases on your computer and picks from replies written for her in Chinese.
 
