@@ -12,8 +12,8 @@ internal sealed class FarewellDissolve : FrameworkElement
     private const int GridW = (int)DragonArt.ArtWidth;   // 402
     private const int GridH = (int)DragonArt.ArtHeight;  // 324
     private const double ChestY = 176.0;                 // Chest height in Art coords
-    private const double DissolveDuration = 2.25;        // Constant-speed sweep from feet to top
-    private const double MaxEnd = 3.25;
+    private const double DissolveDuration = 3.40;        // Slower constant-speed sweep from feet to top
+    private const double MaxEnd = 4.60;
 
     private static readonly Typeface DigitFace = new(new FontFamily("Consolas, Cascadia Mono, Segoe UI"),
         FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -60,8 +60,8 @@ internal sealed class FarewellDissolve : FrameworkElement
     internal bool IsActive => running;
     internal bool IsFinished => running && elapsed >= DissolveDuration && (particles.Count == 0 || elapsed >= MaxEnd);
 
-    internal double CurrentSmile => Smooth(Math.Clamp((elapsed - chestTriggerTime) / 0.24, 0, 1));
-    internal double CurrentHeadTilt => 8.2 * Smooth(Math.Clamp((elapsed - (chestTriggerTime - 0.04)) / 0.34, 0, 1));
+    internal double CurrentSmile => Smooth(Math.Clamp((elapsed - chestTriggerTime) / 0.34, 0, 1));
+    internal double CurrentHeadTilt => 8.2 * Smooth(Math.Clamp((elapsed - (chestTriggerTime - 0.06)) / 0.46, 0, 1));
     internal double CurrentCutY => activeCutY;
 
     internal void Start(DragonArt art)
@@ -128,7 +128,7 @@ internal sealed class FarewellDissolve : FrameworkElement
         // Spawn purple digits right along the silhouette pixels dissolving at constant speed
         if (elapsed < DissolveDuration && alphaGrid is not null)
         {
-            spawnBudget += sweepTravel * 1.15;
+            spawnBudget += sweepTravel * 1.25;
             int toSpawn = (int)spawnBudget;
             spawnBudget -= toSpawn;
             if (toSpawn > 0) SpawnAlongRow(cutY, toSpawn);
@@ -170,9 +170,9 @@ internal sealed class FarewellDissolve : FrameworkElement
                 X = x + (rng.NextDouble() - 0.5) * 3.0,
                 Y = cutY + yJitter,
                 Vx = (rng.NextDouble() - 0.5) * 14.0,
-                Vy = -(28.0 + rng.NextDouble() * 44.0),
+                Vy = -(22.0 + rng.NextDouble() * 34.0),
                 Age = 0,
-                Life = 0.52 + rng.NextDouble() * 0.44,
+                Life = 0.68 + rng.NextDouble() * 0.56,
                 Scale = 0.66 + rng.NextDouble() * 0.52,
                 SwayPhase = rng.NextDouble() * Math.Tau,
                 FlipAt = 0.16 + rng.NextDouble() * 0.32,
