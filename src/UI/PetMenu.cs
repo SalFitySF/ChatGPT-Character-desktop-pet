@@ -8,24 +8,23 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 
 namespace DragonPet;
 
 internal sealed class PetMenu : Window
 {
-    private static readonly Brush Surface = DragonArt.Color("#211B2B");
-    private static readonly Brush Line = DragonArt.Color("#463650");
-    private static readonly Brush Card = DragonArt.Color("#2C2239");
-    private static readonly Brush ButtonHover = DragonArt.Color("#433352");
+    private static readonly Brush Line = DragonArt.Color("#3DAB99D9");
+    private static readonly Brush Card = DragonArt.Color("#302B46");
     private static readonly Brush White = DragonArt.Color("#F8F2FF");
-    private static readonly Brush Muted = DragonArt.Color("#BFB0CE");
-    private static readonly Brush Violet = DragonArt.Color("#D6B7FF");
+    private static readonly Brush Muted = DragonArt.Color("#C6BDD9");
+    private static readonly Brush Violet = DragonArt.Color("#DAC4FF");
     private readonly PetSettings preferences;
     private readonly StackPanel body = new();
     private readonly ScrollViewer viewport;
     private readonly Grid panelRoot;
     private readonly MenuStarlightOverlay starlight = new();
-    private readonly ScaleTransform shellScale = new(1, 1);
+    private readonly Border shell;
     private readonly TranslateTransform viewOffset = new();
     private readonly Stopwatch viewClock = new();
     private readonly Stopwatch revealClock = new();
@@ -33,12 +32,12 @@ internal sealed class PetMenu : Window
     private readonly GradientStop revealStop0, revealStop1;
     private enum RevealState { Hidden, Opening, Open, Closing }
     private RevealState revealState = RevealState.Hidden;
-    private double lastRevealElapsed;
+    private double lastRevealElapsed, revealProgress;
     private Action? pendingCloseCallback;
-    private const double RevealSweepDuration = .40, CloseSweepDuration = .38, SweepFeather = .085;
+    private const double RevealSweepDuration = .36, CloseSweepDuration = .35, SweepFeather = .075;
     private readonly StackPanel status = new();
     private readonly StackPanel settingsView = new();
-    private readonly TextBlock title = Text(PetWindow.DisplayName, 21, White, true);
+    private readonly TextBlock title = Text(PetWindow.DisplayName, 20, White, true);
     private readonly TextBlock saveError = Text("保存失败，请检查设置目录的写入权限。", 11, Violet);
     private readonly Button mode;
     private readonly Button refresh;
@@ -56,7 +55,7 @@ internal sealed class PetMenu : Window
     private DateTimeOffset? nextReset;
     private bool pendingSettings, viewSwitched;
     private double displayedHeight, startHeight, targetHeight, startOffset, targetOffset, revealStarted;
-    private const double FadeOutTime = .09, StretchTime = .33, FadeInTime = .15;
+    private const double FadeOutTime = .085, StretchTime = .275, FadeInTime = .16;
     private const double PanelPadding = 16;
 
     public PetMenu(PetSettings settings, Action<bool> changeSettings, Action close, Action update, Action exitApp)
@@ -133,21 +132,17 @@ internal sealed class PetMenu : Window
         };
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14), LastChildFill = true };
-        var dismiss = ActionButton("×", close, "关闭菜单", 32);
-        dismiss.FontSize = 19;
+        var dismiss = ActionButton(null, "CloseIcon", close, "关闭菜单");
+        dismiss.Width = dismiss.Height = 32;
+        dismiss.Padding = new Thickness(0);
+        dismiss.Background = dismiss.BorderBrush = Brushes.Transparent;
+        dismiss.Foreground = Muted;
         DockPanel.SetDock(dismiss, Dock.Right);
         header.Children.Add(dismiss);
-        var identity = new Border
+        var identity = new ContentControl
         {
-            Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0),
-            Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Child = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse("M14,1 L16,10 23,14 16,17 14,25 11,17 4,14 11,10 Z M23,3 L24,6 27,7 24,8 23,11 22,8 19,7 22,6 Z"),
-                Width = 19, Height = 19, Fill = Violet, Stretch = Stretch.Uniform,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            }
+            ContentTemplate = (DataTemplate)FindResource("MenuStars"),
+            Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center
         };
         DockPanel.SetDock(identity, Dock.Left);
         header.Children.Add(identity);
@@ -158,13 +153,18 @@ internal sealed class PetMenu : Window
         body.Children.Add(settingsView);
 
         var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = false };
-        mode = ActionButton("设置", Toggle, "打开设置");
+        mode = ActionButton("设置", "SettingsIcon", Toggle, "打开设置");
+        mode.Foreground = DragonArt.Color("#291D42");
+        mode.Background = (Brush)FindResource("Accent");
+        mode.BorderBrush = Brushes.Transparent;
+        mode.FontWeight = FontWeights.SemiBold;
         DockPanel.SetDock(mode, Dock.Right);
         footer.Children.Add(mode);
-        refresh = ActionButton("刷新", update, "刷新 ChatGPT 状态");
+        refresh = ActionButton("刷新", "RefreshIcon", update, "刷新 ChatGPT 状态");
         DockPanel.SetDock(refresh, Dock.Left);
         footer.Children.Add(refresh);
-        exit = ActionButton("退出桌宠", exitApp, "退出桌宠");
+        exit = ActionButton("退出桌宠", "ExitIcon", exitApp, "退出桌宠");
+        exit.Foreground = DragonArt.Color("#F2C8DB");
         DockPanel.SetDock(exit, Dock.Left);
         footer.Children.Add(exit);
         body.Children.Add(footer);
@@ -172,11 +172,11 @@ internal sealed class PetMenu : Window
         saveError.Margin = new Thickness(0, 8, 0, 0);
         body.Children.Add(saveError);
 
-        var shell = new Border
+        shell = new Border
         {
-            Background = Surface, BorderBrush = Line, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(19), IsHitTestVisible = false,
-            RenderTransform = new TransformGroup { Children = { shellScale, viewOffset } }
+            Background = (Brush)FindResource("PanelFill"), BorderBrush = (Brush)FindResource("PanelEdge"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(19),
+            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, RenderTransform = viewOffset
         };
         viewport = new ScrollViewer
         {
@@ -195,11 +195,19 @@ internal sealed class PetMenu : Window
         };
         panelRoot = new Grid { Children = { shell, viewport } };
         Content = new Grid { ClipToBounds = true, Children = { panelRoot, starlight } };
-        settingsView.Children.Add(AddSlider("菜单不透明度", .45, 1, settings.MenuOpacity,
+        var sliders = new StackPanel();
+        sliders.Children.Add(AddSlider("菜单不透明度", .45, 1, settings.MenuOpacity,
             value => { preferences.MenuOpacity = value; changeSettings(false); }));
-        settingsView.Children.Add(AddSlider("角色大小", .65, 1.65, settings.Scale,
+        sliders.Children.Add(Divider());
+        sliders.Children.Add(AddSlider("角色大小", .65, 1.65, settings.Scale,
             value => { preferences.Scale = value; changeSettings(false); }));
-        settingsView.Children.Add(AddToggle("剩余额度", settings.ShowQuota,
+        settingsView.Children.Add(MakeCard(sliders));
+        var toggles = new System.Windows.Controls.Primitives.UniformGrid
+        {
+            Columns = 2, Margin = new Thickness(6, 9, 0, 0)
+        };
+        settingsView.Children.Add(toggles);
+        toggles.Children.Add(AddToggle("剩余额度", settings.ShowQuota,
             value =>
             {
                 if (preferences.ShowQuota == value) return;
@@ -207,7 +215,7 @@ internal sealed class PetMenu : Window
                 messageEditor.Clear();
                 changeSettings(true);
             }));
-        settingsView.Children.Add(AddToggle("重置倒计时", settings.ShowReset,
+        toggles.Children.Add(AddToggle("重置倒计时", settings.ShowReset,
             value =>
             {
                 if (preferences.ShowReset == value) return;
@@ -249,7 +257,8 @@ internal sealed class PetMenu : Window
         revealClock.Restart();
         lastRevealElapsed = 0;
         starlight.Start(closing: false);
-        ApplyDiagonalMask(-SweepFeather, closing: false);
+        ApplyDiagonalMask(SweepFront());
+        UpdateRefreshButton();
     }
 
     public void BeginCloseAnimation(Action? onClosed = null)
@@ -271,22 +280,26 @@ internal sealed class PetMenu : Window
         revealClock.Restart();
         lastRevealElapsed = 0;
         starlight.Start(closing: true);
-        ApplyDiagonalMask(-SweepFeather, closing: true);
+        ApplyDiagonalMask(SweepFront());
     }
 
     private Rect CurrentPanelRect()
     {
-        double h = Math.Clamp(displayedHeight > 0 ? displayedHeight : Height, 1, Height);
+        double h = Math.Clamp(shell.ActualHeight > 0 ? shell.ActualHeight : Height, 1, Height);
         return new Rect(0, viewOffset.Y, Width, h);
     }
 
-    private void ApplyDiagonalMask(double front, bool closing)
+    private double SweepFront()
+    {
+        double eased = revealProgress * revealProgress * (3 - 2 * revealProgress);
+        return (1 + 2 * SweepFeather) * eased - SweepFeather;
+    }
+
+    private void ApplyDiagonalMask(double front)
     {
         Rect rect = CurrentPanelRect();
         revealMask.StartPoint = new Point(rect.Left, rect.Bottom);
         revealMask.EndPoint = new Point(rect.Right, rect.Top);
-        revealStop0.Color = closing ? Colors.Transparent : Colors.Black;
-        revealStop1.Color = closing ? Colors.Black : Colors.Transparent;
         revealStop0.Offset = front - SweepFeather;
         revealStop1.Offset = front + SweepFeather;
         if (!ReferenceEquals(panelRoot.OpacityMask, revealMask)) panelRoot.OpacityMask = revealMask;
@@ -294,72 +307,37 @@ internal sealed class PetMenu : Window
 
     private void AdvanceReveal()
     {
-        if (revealState == RevealState.Hidden) return;
+        if (!revealClock.IsRunning) return;
         double elapsed = revealClock.Elapsed.TotalSeconds;
-        double delta = Math.Clamp(elapsed - lastRevealElapsed, 0, .05);
+        double delta = elapsed - lastRevealElapsed;
         lastRevealElapsed = elapsed;
-        Rect rect = CurrentPanelRect();
-
-        if (revealState == RevealState.Opening)
+        bool closing = IsClosing;
+        // The mask always describes the visible portion. Reversing a sweep keeps its exact edge.
+        double step = closing ? -delta / CloseSweepDuration : delta / RevealSweepDuration;
+        revealProgress = Math.Clamp(revealProgress + step, 0, 1);
+        double front = SweepFront();
+        bool sweeping = revealProgress is > 0 and < 1;
+        if (sweeping) ApplyDiagonalMask(front);
+        else
         {
-            double raw = Math.Clamp(elapsed / RevealSweepDuration, 0, 1);
-            double eased = raw * raw * (3 - 2 * raw);
-            double front = -SweepFeather + (1 + 2 * SweepFeather) * eased;
-            if (raw < 1)
-            {
-                ApplyDiagonalMask(front, closing: false);
-                double intensity = Math.Sin(Math.PI * Math.Pow(raw, .85));
-                starlight.Update(rect, front, intensity, delta, spawn: raw > .01 && raw < .99);
-            }
-            else
-            {
-                panelRoot.OpacityMask = null;
-                revealState = RevealState.Open;
-                starlight.Update(rect, 1 + SweepFeather, 0, delta, spawn: false);
-            }
-            return;
+            panelRoot.Opacity = revealProgress;
+            panelRoot.OpacityMask = null;
+            if (!closing) revealState = RevealState.Open;
         }
 
-        if (revealState == RevealState.Open)
-        {
-            if (starlight.HasActiveSparks)
-                starlight.Update(rect, 1 + SweepFeather, 0, delta, spawn: false);
-            else if (revealClock.IsRunning)
-                revealClock.Reset();
-            return;
-        }
+        double intensity = Math.Sin(Math.PI * revealProgress);
+        starlight.Update(CurrentPanelRect(), front, intensity, Math.Min(delta, .05), spawn: sweeping);
+        if (sweeping || starlight.HasActiveSparks) return;
 
-        if (revealState == RevealState.Closing)
-        {
-            double raw = Math.Clamp(elapsed / CloseSweepDuration, 0, 1);
-            double eased = raw * raw * (3 - 2 * raw);
-            double front = -SweepFeather + (1 + 2 * SweepFeather) * eased;
-            if (raw < 1)
-            {
-                ApplyDiagonalMask(front, closing: true);
-                double intensity = Math.Sin(Math.PI * Math.Pow(raw, .85));
-                starlight.Update(rect, front, intensity, delta, spawn: raw > .01 && raw < .99);
-            }
-            else
-            {
-                panelRoot.Opacity = 0;
-                panelRoot.OpacityMask = null;
-                starlight.Update(rect, 1 + SweepFeather, 0, delta, spawn: false);
-                if (!starlight.HasActiveSparks)
-                {
-                    revealState = RevealState.Hidden;
-                    revealClock.Reset();
-                    starlight.Reset();
-                    panelRoot.Opacity = 1;
-                    panelRoot.IsHitTestVisible = true;
-                    Hide();
-                    ReturnToStatus();
-                    var callback = pendingCloseCallback;
-                    pendingCloseCallback = null;
-                    callback?.Invoke();
-                }
-            }
-        }
+        revealClock.Reset();
+        if (!closing) return;
+        revealState = RevealState.Hidden;
+        starlight.Reset();
+        Hide();
+        ReturnToStatus();
+        var callback = pendingCloseCallback;
+        pendingCloseCallback = null;
+        callback?.Invoke();
     }
 
     private bool ShowsMessage => messageCard.IsVisible && !IsTransitioning && !InSettings &&
@@ -434,7 +412,7 @@ internal sealed class PetMenu : Window
         viewSwitched = false;
         revealStarted = double.NaN;
         body.IsHitTestVisible = false;
-        viewClock.Start();
+        viewClock.Restart();
         UpdateRefreshButton();
     }
 
@@ -449,7 +427,7 @@ internal sealed class PetMenu : Window
         if (elapsed < FadeOutTime)
         {
             double progress = elapsed / FadeOutTime;
-            body.Opacity = 1 - progress * progress;
+            body.Opacity = 1 - progress * progress * (3 - 2 * progress);
             return;
         }
         if (!viewSwitched)
@@ -489,9 +467,10 @@ internal sealed class PetMenu : Window
     private void PresentFrame(double visibleHeight, double offset)
     {
         double shown = Math.Clamp(visibleHeight, 1, Height);
-        double scale = shown / Height;
-        if (shellScale.ScaleY != scale) shellScale.ScaleY = scale;
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        // Keep border thickness and corner radius constant as the two pages resize.
+        double rounded = Math.Round(shown * dpi) / dpi;
+        if (shell.Height != rounded) shell.Height = rounded;
         double y = Math.Round(Math.Clamp(offset, 0, Height - shown) * dpi) / dpi;
         if (viewOffset.Y != y) viewOffset.Y = y;
     }
@@ -509,9 +488,9 @@ internal sealed class PetMenu : Window
         settingsView.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
         status.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
         mode.Content = settings ? "返回" : "设置";
+        mode.Tag = FindResource(settings ? "BackIcon" : "SettingsIcon");
         AutomationProperties.SetName(mode, settings ? "返回状态" : "打开设置");
-        refresh.Visibility = !settings && (preferences.ShowQuota || preferences.ShowReset)
-            ? Visibility.Visible : Visibility.Collapsed;
+        UpdateRefreshVisibility();
         exit.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
         UpdateMessageCaption();
         viewport.ScrollToTop();
@@ -572,9 +551,24 @@ internal sealed class PetMenu : Window
 
     public void SetRefreshLocked(bool locked)
     {
+        if (locked && !fallingCard && refresh.Template?.FindName("Icon", refresh) is FrameworkElement icon)
+        {
+            var spin = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(.52))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            };
+            var rotation = new RotateTransform();
+            icon.RenderTransform = rotation;
+            rotation.BeginAnimation(RotateTransform.AngleProperty, spin);
+        }
         fallingCard = locked;
         UpdateRefreshButton();
     }
+
+    private void UpdateRefreshVisibility() =>
+        refresh.Visibility = !InSettings && (preferences.ShowQuota || preferences.ShowReset)
+            ? Visibility.Visible : Visibility.Collapsed;
 
     private void UpdateRefreshButton() => refresh.IsEnabled = CanRefresh;
 
@@ -622,6 +616,7 @@ internal sealed class PetMenu : Window
             return;
         }
         shownStatus = presentation;
+        UpdateRefreshVisibility();
         nextReset = null;
         countdowns.Clear();
         status.Children.Clear();
@@ -632,18 +627,19 @@ internal sealed class PetMenu : Window
             {
                 if (preferences.ShowQuota) quota.Children.Add(QuotaBar(null, null));
                 if (preferences.ShowReset)
-                    quota.Children.Add(Text(loading ? "正在读取重置时间…" : "重置时间暂不可用", 12, Muted));
+                    quota.Children.Add(ClockRow(Text(loading ? "正在读取重置时间…" : "重置时间暂不可用", 12, Muted)));
             }
             else
             {
                 foreach (var window in data.Windows)
                 {
                     bool expired = window.Reset is DateTimeOffset reset && reset <= now;
-                    var group = new StackPanel { Margin = new Thickness(0, quota.Children.Count > 0 ? 12 : 0, 0, 0) };
+                    if (quota.Children.Count > 0) quota.Children.Add(Divider());
+                    var group = new StackPanel();
                     // Keep a label only when the account has several independent limits to identify.
                     if (data.Windows.Count > 1)
                     {
-                        var name = Text(window.Label, 11, Muted);
+                        var name = Text(window.Label, 12, White, true);
                         name.Margin = new Thickness(0, 0, 0, 4);
                         group.Children.Add(name);
                     }
@@ -654,7 +650,7 @@ internal sealed class PetMenu : Window
                     {
                         var countdown = Text(CountDown(window.Reset, now), 12, Muted);
                         countdowns.Add((countdown, window.Reset));
-                        group.Children.Add(countdown);
+                        group.Children.Add(ClockRow(countdown));
                     }
                     quota.Children.Add(group);
                 }
@@ -673,8 +669,8 @@ internal sealed class PetMenu : Window
     {
         var bar = new QuotaPreviewBar(label, value, MayStartQuota, QuotaPreviewChanged)
         {
-            Height = 19, FontSize = 14, FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 0, 0, preferences.ShowReset ? 7 : 0)
+            Height = 22, FontSize = 16, FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, preferences.ShowReset ? 5 : 0)
         };
         AutomationProperties.SetName(bar, value is null ? "剩余额度暂不可用" : "剩余额度");
         return bar;
@@ -696,7 +692,7 @@ internal sealed class PetMenu : Window
     private static Border MakeCard(UIElement content) => new()
     {
         Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(12), Padding = new Thickness(12),
+        CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12, 14, 12),
         Child = content
     };
 
@@ -706,36 +702,29 @@ internal sealed class PetMenu : Window
         FontWeight = semibold ? FontWeights.SemiBold : FontWeights.Normal
     };
 
-    private static Button ActionButton(string label, Action click, string name, double minWidth = 52)
+    private static Border Divider() => new()
+    {
+        Background = Line, Height = 1, Margin = new Thickness(0, 10, 0, 10)
+    };
+
+    private DockPanel ClockRow(TextBlock caption)
+    {
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = (Geometry)FindResource("ClockIcon"), Width = 13, Height = 13, Stretch = Stretch.Uniform,
+            Stroke = Muted, StrokeThickness = 1.2, StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        return new DockPanel { Children = { icon, caption } };
+    }
+
+    private Button ActionButton(string? label, string icon, Action click, string name)
     {
         var button = new Button
         {
-            Content = label, Height = 32, MinWidth = minWidth, Padding = new Thickness(9, 0, 9, 0),
-            Foreground = White, Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1),
-            FontSize = 12, Cursor = Cursors.Hand, HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
+            Content = label, Tag = FindResource(icon), Style = (Style)FindResource("PetAction")
         };
-        var shell = new FrameworkElementFactory(typeof(Border), "shell");
-        shell.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
-        shell.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        shell.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
-        shell.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-        presenter.SetValue(ContentPresenter.MarginProperty, new TemplateBindingExtension(Control.PaddingProperty));
-        shell.AppendChild(presenter);
-        var template = new ControlTemplate(typeof(Button)) { VisualTree = shell };
-        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, ButtonHover, "shell"));
-        template.Triggers.Add(hover);
-        var focus = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
-        focus.Setters.Add(new Setter(Border.BorderBrushProperty, Violet, "shell"));
-        template.Triggers.Add(focus);
-        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, .5, "shell"));
-        template.Triggers.Add(disabled);
-        button.Template = template;
         button.Click += (_, _) => click();
         AutomationProperties.SetName(button, name);
         return button;
@@ -745,7 +734,7 @@ internal sealed class PetMenu : Window
     {
         var group = new StackPanel();
         var caption = new DockPanel { LastChildFill = true };
-        var amount = Text(Percent(value * 100), 12, Violet, true);
+        var amount = Text(Percent(value * 100), 13, Violet, true);
         DockPanel.SetDock(amount, Dock.Right);
         caption.Children.Add(amount);
         caption.Children.Add(Text(label, 13, White, true));
@@ -760,9 +749,7 @@ internal sealed class PetMenu : Window
         AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => { amount.Text = Percent(e.NewValue * 100); change(e.NewValue); };
         group.Children.Add(slider);
-        var card = MakeCard(group);
-        card.Margin = new Thickness(0, 0, 0, 7);
-        return card;
+        return group;
     }
 
     private UIElement AddToggle(string label, bool value, Action<bool> change)
