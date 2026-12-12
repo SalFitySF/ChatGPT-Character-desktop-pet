@@ -239,6 +239,7 @@ internal sealed class PetMenu : Window
 
     public bool InSettings => settingsView.Visibility == Visibility.Visible;
     public bool IsTransitioning => viewClock.IsRunning;
+    public double ViewOffset => viewOffset.Y;
     public bool IsOpenOrOpening => IsVisible && revealState is RevealState.Opening or RevealState.Open;
     public bool IsClosing => revealState == RevealState.Closing;
     public bool IsQuotaPreviewActive => activeQuota is not null;
