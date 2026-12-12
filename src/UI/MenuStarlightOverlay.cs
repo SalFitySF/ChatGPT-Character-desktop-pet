@@ -19,14 +19,15 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
     private static readonly Brush PurpleBrush = FreezeBrush(DeepPurple);
     private static readonly Brush HaloBrush = FreezeHalo();
 
-    private readonly List<Spark> sparks = new(64);
+    private readonly List<Spark> sparks = new(192);
     private readonly Random rng = new();
     private Rect panelRect;
     private double sweepFront;
     private double sweepIntensity;
     private bool active;
     private bool isClosing;
-    private double lastSpawnFront = double.NaN;
+    private double prevSpawnFront = double.NaN;
+    private double spawnBudget;
 
     private struct Spark
     {
@@ -48,7 +49,8 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
         sparks.Clear();
         active = false;
         sweepIntensity = 0;
-        lastSpawnFront = double.NaN;
+        prevSpawnFront = double.NaN;
+        spawnBudget = 0;
         InvalidateVisual();
     }
 
@@ -56,7 +58,8 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
     {
         isClosing = closing;
         active = true;
-        lastSpawnFront = double.NaN;
+        prevSpawnFront = double.NaN;
+        spawnBudget = 0;
     }
 
     internal void Update(Rect bounds, double front, double intensity, double delta, bool spawn)
@@ -84,49 +87,65 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
             sparks[i] = s;
         }
 
-        if (spawn && bounds.Width > 2 && bounds.Height > 2 &&
-            TryDiagonalSegment(bounds, front, out Point p0, out Point p1))
+        if (spawn && bounds.Width > 2 && bounds.Height > 2)
         {
-            double step = double.IsNaN(lastSpawnFront) ? 0.05 : Math.Abs(front - lastSpawnFront);
-            if (step >= 0.018 || double.IsNaN(lastSpawnFront))
-            {
-                lastSpawnFront = front;
-                double segLen = (p1 - p0).Length;
-                int count = Math.Clamp((int)(segLen / 22), 2, 11);
-                // Unit vector along bottom-left -> top-right sweep direction
-                double invLen = 1.0 / Math.Sqrt(bounds.Width * bounds.Width + bounds.Height * bounds.Height);
-                double dirX = bounds.Width * invLen;
-                double dirY = -bounds.Height * invLen;
+            double startFront = double.IsNaN(prevSpawnFront) ? Math.Max(0, front - 0.03) : prevSpawnFront;
+            double bandSpan = front - startFront;
+            prevSpawnFront = front;
 
-                for (int i = 0; i < count; i++)
+            if (bandSpan > 0.0005 && TryDiagonalSegment(bounds, Math.Clamp((startFront + front) * 0.5, 0, 1), out Point mid0, out Point mid1))
+            {
+                double segLen = (mid1 - mid0).Length;
+                // Strictly area-proportional spawn budget across the swept diagonal strip -> uniform density left to right
+                double diagLen = Math.Sqrt(bounds.Width * bounds.Width + bounds.Height * bounds.Height);
+                double bandPx = bandSpan * diagLen;
+                spawnBudget += segLen * bandPx * 0.00145;
+                int count = (int)spawnBudget;
+                spawnBudget -= count;
+
+                if (count > 0)
                 {
-                    if (sparks.Count >= 96) break;
-                    double u = (i + rng.NextDouble()) / count;
-                    double jitterAlong = (rng.NextDouble() - 0.5) * 14;
-                    double x = p0.X + (p1.X - p0.X) * u + dirX * jitterAlong;
-                    double y = p0.Y + (p1.Y - p0.Y) * u + dirY * jitterAlong;
-                    // On open: subtle drift gently ahead/upward; on close: scatter softly along sweep/up-right
-                    double speed = isClosing ? 18 + rng.NextDouble() * 34 : 10 + rng.NextDouble() * 22;
-                    double driftSign = isClosing ? 1.0 : 0.45;
-                    sparks.Add(new Spark
+                    double invLen = 1.0 / diagLen;
+                    double dirX = bounds.Width * invLen;
+                    double dirY = -bounds.Height * invLen;
+                    double baseOffset = rng.NextDouble();
+
+                    for (int i = 0; i < count; i++)
                     {
-                        X = x,
-                        Y = y,
-                        Vx = dirX * speed * driftSign + (rng.NextDouble() - 0.5) * 14,
-                        Vy = dirY * speed * driftSign - (4 + rng.NextDouble() * 10),
-                        Age = 0,
-                        Life = isClosing ? 0.16 + rng.NextDouble() * 0.15 : 0.15 + rng.NextDouble() * 0.14,
-                        Size = 2.4 + rng.NextDouble() * 4.0,
-                        Angle = rng.NextDouble() * 45,
-                        Spin = (rng.NextDouble() - 0.5) * 90,
-                        Kind = (byte)(rng.NextDouble() switch
+                        if (sparks.Count >= 320) sparks.RemoveAt(0);
+                        // Sample uniformly across both the swept band [startFront, front] and the diagonal segment [0, 1]
+                        double tSample = Math.Clamp(startFront + bandSpan * rng.NextDouble(), 0.001, 0.999);
+                        if (!TryDiagonalSegment(bounds, tSample, out Point p0, out Point p1))
                         {
-                            < 0.24 => 0,
-                            < 0.56 => 1,
-                            < 0.80 => 2,
-                            _ => 3
-                        })
-                    });
+                            p0 = mid0;
+                            p1 = mid1;
+                        }
+                        double u = (baseOffset + (i + 0.15 + 0.70 * rng.NextDouble()) / count) % 1.0;
+                        double jitterAlong = (rng.NextDouble() - 0.5) * 10;
+                        double x = p0.X + (p1.X - p0.X) * u + dirX * jitterAlong;
+                        double y = p0.Y + (p1.Y - p0.Y) * u + dirY * jitterAlong;
+                        double speed = isClosing ? 18 + rng.NextDouble() * 32 : 10 + rng.NextDouble() * 20;
+                        double driftSign = isClosing ? 1.0 : 0.45;
+                        sparks.Add(new Spark
+                        {
+                            X = x,
+                            Y = y,
+                            Vx = dirX * speed * driftSign + (rng.NextDouble() - 0.5) * 14,
+                            Vy = dirY * speed * driftSign - (4 + rng.NextDouble() * 10),
+                            Age = 0,
+                            Life = isClosing ? 0.17 + rng.NextDouble() * 0.15 : 0.16 + rng.NextDouble() * 0.14,
+                            Size = 2.4 + rng.NextDouble() * 4.0,
+                            Angle = rng.NextDouble() * 45,
+                            Spin = (rng.NextDouble() - 0.5) * 90,
+                            Kind = (byte)(rng.NextDouble() switch
+                            {
+                                < 0.24 => 0,
+                                < 0.56 => 1,
+                                < 0.80 => 2,
+                                _ => 3
+                            })
+                        });
+                    }
                 }
             }
         }

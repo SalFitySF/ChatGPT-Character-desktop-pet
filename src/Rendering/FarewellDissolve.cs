@@ -11,11 +11,9 @@ internal sealed class FarewellDissolve : FrameworkElement
 {
     private const int GridW = (int)DragonArt.ArtWidth;   // 402
     private const int GridH = (int)DragonArt.ArtHeight;  // 324
-    private const double ChestY = 176.0;                 // Chest / upper bust in Art coords (leaves collar, head & shoulders intact)
-    private const double Phase1End = 1.00;               // Shoes -> chest
-    private const double Phase2End = 1.66;               // Tender chest pause: head tilt + squinting smile
-    private const double Phase3End = 2.54;               // Chest -> face -> hair -> horns dissolve
-    private const double MaxEnd = 3.45;
+    private const double ChestY = 176.0;                 // Chest height in Art coords
+    private const double DissolveDuration = 2.25;        // Constant-speed sweep from feet to top
+    private const double MaxEnd = 3.25;
 
     private static readonly Typeface DigitFace = new(new FontFamily("Consolas, Cascadia Mono, Segoe UI"),
         FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -34,6 +32,7 @@ internal sealed class FarewellDissolve : FrameworkElement
     private readonly Random rng = new();
     private byte[]? alphaGrid;
     private double startY = 310, endY = 6;
+    private double chestTriggerTime = 1.0;
     private double elapsed, lastCutY;
     private double spawnBudget;
     private bool running;
@@ -59,15 +58,17 @@ internal sealed class FarewellDissolve : FrameworkElement
     }
 
     internal bool IsActive => running;
-    internal bool IsFinished => running && elapsed >= Phase3End && (particles.Count == 0 || elapsed >= MaxEnd);
+    internal bool IsFinished => running && elapsed >= DissolveDuration && (particles.Count == 0 || elapsed >= MaxEnd);
 
-    internal double CurrentSmile => Smooth(Math.Clamp((elapsed - 0.92) / 0.28, 0, 1));
-    internal double CurrentHeadTilt => 8.2 * Smooth(Math.Clamp((elapsed - 0.86) / 0.42, 0, 1));
+    internal double CurrentSmile => Smooth(Math.Clamp((elapsed - chestTriggerTime) / 0.24, 0, 1));
+    internal double CurrentHeadTilt => 8.2 * Smooth(Math.Clamp((elapsed - (chestTriggerTime - 0.04)) / 0.34, 0, 1));
     internal double CurrentCutY => activeCutY;
 
     internal void Start(DragonArt art)
     {
         CaptureSilhouette(art);
+        double span = Math.Max(1.0, startY - endY);
+        chestTriggerTime = DissolveDuration * Math.Clamp((startY - ChestY) / span, 0.2, 0.7);
         particles.Clear();
         elapsed = 0;
         activeCutY = startY;
@@ -90,11 +91,11 @@ internal sealed class FarewellDissolve : FrameworkElement
         double sweepTravel = Math.Max(0, lastCutY - cutY);
         lastCutY = cutY;
 
-        // Compute frontier glow intensity (fades in at feet, stays luminous through chest/face, fades out at top)
-        if (elapsed < Phase3End)
+        // Compute frontier glow intensity (fades in at feet, stays uniform, fades out cleanly at top)
+        if (elapsed < DissolveDuration)
         {
-            double fadeIn = Smooth(Math.Clamp(elapsed / 0.12, 0, 1));
-            double fadeOut = 1 - Smooth(Math.Clamp((elapsed - (Phase3End - 0.14)) / 0.14, 0, 1));
+            double fadeIn = Smooth(Math.Clamp(elapsed / 0.10, 0, 1));
+            double fadeOut = 1 - Smooth(Math.Clamp((elapsed - (DissolveDuration - 0.12)) / 0.12, 0, 1));
             frontierGlow = fadeIn * fadeOut;
         }
         else
@@ -124,11 +125,10 @@ internal sealed class FarewellDissolve : FrameworkElement
             particles[i] = p;
         }
 
-        // Spawn purple digits right along the silhouette pixels dissolving at cutY
-        if (elapsed < Phase3End && alphaGrid is not null)
+        // Spawn purple digits right along the silhouette pixels dissolving at constant speed
+        if (elapsed < DissolveDuration && alphaGrid is not null)
         {
-            // Balanced density so individual glowing purple digits stay crisp and airy
-            spawnBudget += sweepTravel * 0.95 + delta * 24.0;
+            spawnBudget += sweepTravel * 1.15;
             int toSpawn = (int)spawnBudget;
             spawnBudget -= toSpawn;
             if (toSpawn > 0) SpawnAlongRow(cutY, toSpawn);
@@ -139,28 +139,8 @@ internal sealed class FarewellDissolve : FrameworkElement
 
     private double SampleCutY(double t)
     {
-        if (t <= 0) return startY;
-        if (t < Phase1End)
-        {
-            // Feet -> chest: smooth deceleration into the tender chest moment
-            double u = t / Phase1End;
-            double eased = 1 - Math.Pow(1 - u, 1.65);
-            return startY + (ChestY - startY) * eased;
-        }
-        if (t < Phase2End)
-        {
-            // Gentle slow drift across chest while she tilts her head and smiles warmly
-            double u = (t - Phase1End) / (Phase2End - Phase1End);
-            return ChestY - 12.0 * u;
-        }
-        if (t < Phase3End)
-        {
-            // Chest -> neck -> smiling face -> hair -> horns/cowlick
-            double u = (t - Phase2End) / (Phase3End - Phase2End);
-            double eased = u * u * (3 - 2 * u);
-            return (ChestY - 12.0) + (endY - (ChestY - 12.0)) * eased;
-        }
-        return endY;
+        double u = Math.Clamp(t / DissolveDuration, 0, 1);
+        return startY + (endY - startY) * u;
     }
 
     private void SpawnAlongRow(double cutY, int count)

@@ -33,6 +33,7 @@ internal sealed class PetWindow : Window
     private Point anchor;
     private Reaction pressRegion;
     private bool dragging, checkingAccount, exiting;
+    private double farewellStartAt = double.PositiveInfinity;
     private Point? lastDragPosition;
     private Point queuedCursor;
     private bool motionQueued, menuPlacementQueued;
@@ -288,6 +289,8 @@ internal sealed class PetWindow : Window
         }
         Point? pointer = hasCursor && !farewell.IsActive ? art.PointFromScreen(screenPoint) : null;
         AdvanceFallingPendant(wallNow);
+        if (exiting && !farewell.IsActive && wallNow >= farewellStartAt)
+            StartFarewellDissolve();
         double artNow = ArtTime(wallNow);
         if (farewell.IsActive)
         {
@@ -301,7 +304,7 @@ internal sealed class PetWindow : Window
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
         AdvanceMenuAndCard(wallNow);
-        if (farewell.IsFinished) Close();
+        if (farewell.IsFinished && !menu.IsVisible) Close();
     }
 
     private void AdvanceFallingPendant(double wallNow)
@@ -419,9 +422,14 @@ internal sealed class PetWindow : Window
         fallingCard?.Close();
         fallingCard = null;
         if (menu.IsVisible)
-            menu.BeginCloseAnimation(StartFarewellDissolve);
+        {
+            menu.BeginCloseAnimation();
+            farewellStartAt = clock.Elapsed.TotalSeconds + .20;
+        }
         else
+        {
             StartFarewellDissolve();
+        }
     }
 
     private void StartFarewellDissolve()
