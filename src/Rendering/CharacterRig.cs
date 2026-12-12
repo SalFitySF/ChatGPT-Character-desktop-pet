@@ -35,6 +35,20 @@ internal sealed class CharacterRig
     private readonly Bone leftThigh, rightThigh, leftShin, rightShin, leftFoot, rightFoot;
     private readonly Bone hem;
     private double clothAngle, clothVelocity;
+    private FabricSpring sleeve, skirt, train;
+
+    private struct FabricSpring
+    {
+        internal double Offset;
+        private double velocity;
+
+        internal void Follow(double target, double delta, double stiffness, double damping)
+        {
+            Offset -= target;
+            DampedSpring.Advance(ref Offset, ref velocity, delta, stiffness, damping);
+            Offset += target;
+        }
+    }
 
     internal CharacterRig()
     {
@@ -56,13 +70,17 @@ internal sealed class CharacterRig
         hem = new(new Point(525, 825), Pelvis);
     }
 
-    internal void Pose(double time, double delta, double hop, double headTap, double wings, double wind, double look = 0, double headShake = 0)
+    internal void Pose(double time, double delta, double hop, double headTap, double wings, double wind,
+        double look = 0, double headShake = 0, double flinch = 0, IdlePose idle = default)
     {
         double rhythm = Math.Sin(time * 2.1);
         double recovery = Math.Sin(time * 2.1 - .45);
         Pelvis.Pose(.16 * rhythm + .62 * hop);
-        Torso.Pose(-.18 * recovery - 1.65 * hop);
-        Head.Pose(.25 * rhythm + 1.7 * headTap + .80 * hop + 1.45 * look + headShake);
+        // Tuck the chin and yield through the waist, keeping the hem and feet planted.
+        double nod = idle.Nod;
+        Torso.Pose(-.18 * recovery - 1.65 * hop + .6 * nod, 28 * flinch + 9 * nod);
+        Head.Pose(.25 * rhythm + 1.7 * headTap + .80 * hop + 1.45 * look + headShake + idle.Tilt,
+            17 * flinch + 27 * nod);
         LeftHorn.Pose(-.25 * wings);
         RightHorn.Pose(.25 * wings);
         TailRoot.Pose(0);
@@ -83,6 +101,11 @@ internal sealed class CharacterRig
         clothVelocity = (clothVelocity + (target - clothAngle) * 72 * delta) * Math.Exp(-9 * delta);
         clothAngle = Math.Clamp(clothAngle + clothVelocity * delta, -3.3, 3.3);
         hem.Pose(clothAngle);
+
+        // A traveling load down the free edges. The shoulder, hands, waist and shoes stay anchored.
+        sleeve.Follow(23 * idle.Wind, delta, 14, 6.4);
+        skirt.Follow(.86 * sleeve.Offset, delta, 11, 5.7);
+        train.Follow(1.14 * skirt.Offset, delta, 9.4, 5.3);
     }
 
     internal Point Skin(Point point)
@@ -103,14 +126,26 @@ internal sealed class CharacterRig
             double legWeight = (.22 + .7 * shoe) * underLeg;
             upper = Between(upper, Between(cloth, Between(left, right, farRight), legWeight), lower);
         }
-        double sleeve = Fade((point.Y - 697) / 96) * (1 - Fade((point.Y - 1000) / 92));
-        double arm = Fade((Math.Abs(point.X - 525) - 69) / 103) * sleeve;
+        double armHeight = Fade((point.Y - 697) / 96) * (1 - Fade((point.Y - 1000) / 92));
+        double arm = Fade((Math.Abs(point.X - 525) - 69) / 103) * armHeight;
         if (arm > 0)
         {
             bool left = point.X < 525;
             Point shoulder = (left ? leftArm : rightArm).World.Transform(point);
             Point wrist = (left ? leftForearm : rightForearm).World.Transform(point);
             upper = Between(upper, Between(shoulder, wrist, Fade((point.Y - 814) / 123)), arm);
+        }
+        if (sleeve.Offset != 0 || skirt.Offset != 0 || train.Offset != 0)
+        {
+            double outside = Fade((Math.Abs(point.X - 525) - 112) / 175);
+            double freeSleeve = Fade((point.Y - 738) / 178) * (1 - Fade((point.Y - 915) / 177));
+            double freeSkirt = Fade((point.Y - 928) / 275);
+            double cloth = skirt.Offset + (train.Offset - skirt.Offset) * Fade((point.Y - 1160) / 250);
+            double tip = sleeve.Offset * freeSleeve * outside * outside;
+            double wrist = Fade((Math.Abs(point.X - 525) - 205) / 55);
+            double pinned = Fade((point.Y - 925) / 39) * (1 - Fade((point.Y - 1035) / 57));
+            double shift = (tip + cloth * freeSkirt * outside) * (1 - pinned * (1 - wrist));
+            upper.Offset(shift, -(.16 + .32 * freeSleeve) * Math.Abs(shift));
         }
         return upper;
     }
@@ -139,7 +174,7 @@ internal sealed class BodySkin
     {
         this.plate = plate;
         Rect bounds = plate.Bounds;
-        double[] xs = [bounds.Left, 342, 424, 525, 595, 627, 657, 685, 719, 751, 790, bounds.Right];
+        double[] xs = [bounds.Left, 257, 298, 342, 424, 525, 595, 627, 657, 685, 719, 751, 790, bounds.Right];
         double[] ys = [bounds.Top, 693, 739, 792, 843, 887, 925, 964, 1000, 1035, 1092, 1160,
             1240, 1340, 1417, bounds.Bottom];
         rowLength = xs.Length;
