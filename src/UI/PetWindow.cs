@@ -74,6 +74,7 @@ internal sealed class PetWindow : Window
         ApplySize();
 
         menu = new PetMenu(settings, ChangeSettings, HideMenu, Refresh, BeginExit);
+        menu.GreetingSubmitted += () => { if (!exiting) art.Trigger(Reaction.Wave); };
         menu.PlacementChanged += QueueMenuPosition;
         menu.SizeChanged += (_, _) => QueueMenuPosition();
         menu.DpiChanged += (_, _) => QueueMenuPosition();

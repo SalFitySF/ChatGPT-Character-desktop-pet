@@ -114,6 +114,7 @@ internal sealed class PetMenu : Window
             if (e.Key != Key.Return || !ShowsMessage) return;
             e.Handled = true;
             string outgoing = SubmitMessage();
+            if (PetDialogue.IsGreeting(outgoing)) GreetingSubmitted?.Invoke();
             int frameRate = outgoing switch
             {
                 "120" => 120,
@@ -261,6 +262,7 @@ internal sealed class PetMenu : Window
     public (double From, double To) ViewHeights => IsTransitioning && viewSwitched ?
         (startHeight, targetHeight) : (displayedHeight, displayedHeight);
     public event Action? PlacementChanged;
+    public event Action? GreetingSubmitted;
 
     public void BeginOpenAnimation()
     {
