@@ -111,7 +111,10 @@ internal sealed class MessageCaption : FrameworkElement
     {
         if (opacity <= 0) return;
         dc.PushOpacity(opacity);
+        double scale = line.Width > ActualWidth && ActualWidth > 0 ? ActualWidth / line.Width : 1;
+        if (scale < 1) dc.PushTransform(new ScaleTransform(scale, scale, 0, ActualHeight / 2));
         dc.DrawText(line, new Point(0, (ActualHeight - line.Height) / 2 + offset));
+        if (scale < 1) dc.Pop();
         dc.Pop();
     }
 

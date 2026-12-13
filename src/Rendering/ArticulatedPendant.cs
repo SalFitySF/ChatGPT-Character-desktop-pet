@@ -67,14 +67,18 @@ internal sealed class ArticulatedPendant
         swinging = true;
     }
 
-    internal void Advance(double delta)
+    internal void Advance(double delta, double breeze = 0)
     {
-        if (!swinging) return;
+        if (!swinging && breeze == 0) return;
+        // The heavy brooch barely turns. Air catches the longer, lighter tassel below it.
+        double rest = -3.5 * breeze;
+        claspAngle -= rest;
         DampedSpring.Advance(ref claspAngle, ref claspVelocity, delta, 24, 8.4);
+        claspAngle += rest;
         swinging = claspAngle != 0 || claspVelocity != 0;
         for (int i = 0; i < Joints.Length; i++)
         {
-            double target = i == 0 ? -.20 * claspAngle : .87 * angle[i - 1];
+            double target = i == 0 ? -.20 * claspAngle - 14 * breeze : .87 * angle[i - 1];
             angle[i] -= target;
             DampedSpring.Advance(ref angle[i], ref velocity[i], delta, Frequencies[i], Damping[i]);
             angle[i] = Math.Clamp(angle[i] + target, -Limits[i], Limits[i]);

@@ -12,9 +12,17 @@ internal sealed class QuotaPreviewBar : ProgressBar
 {
     internal const double ReturnDuration = .70;
     private const double GrabRadius = 9;
-    private const double TrackHeight = 12, ReadoutSpace = 68;
-    private static readonly Brush Track = DragonArt.Color("#463650");
-    private static readonly Brush Fill = DragonArt.Color("#D6B7FF");
+    private const double TrackHeight = 12, ReadoutSpace = 61;
+    private static readonly Brush Track = DragonArt.Color("#48415F");
+    private static readonly Brush ReadoutColor = DragonArt.Color("#E9D9FF");
+    private static readonly Brush Fill = CreateFill();
+
+    private static Brush CreateFill()
+    {
+        var fill = new LinearGradientBrush(Color.FromRgb(155, 128, 253), Color.FromRgb(232, 197, 255), 0);
+        fill.Freeze();
+        return fill;
+    }
     private readonly Func<QuotaPreviewBar, bool> mayStart;
     private readonly Action<QuotaPreviewBar> stateChanged;
     private readonly Stopwatch recoil = new();
@@ -25,7 +33,7 @@ internal sealed class QuotaPreviewBar : ProgressBar
     private bool dragging, moved;
     private double pressedX, grabOffset, releasedValue;
     private double? pendingX;
-    private double TrackWidth => Math.Max(0, ActualWidth - ReadoutSpace);
+    private double TrackWidth => Math.Max(0, ActualWidth - (HasValue ? ReadoutSpace : 84));
 
     public string? QuotaLabel { get; }
     public bool HasValue => actual.HasValue;
@@ -163,8 +171,13 @@ internal sealed class QuotaPreviewBar : ProgressBar
         using (var dc = artwork.Open())
         {
             dc.DrawRoundedRectangle(Track, null, new Rect(0, top, width, TrackHeight), radius, radius);
-            if (Value > 0)
+            if (Value > 0 && width > 0)
+            {
+                // Clip even the last few percent to the capsule when the spring approaches zero.
+                dc.PushClip(new RectangleGeometry(new Rect(0, top, width, TrackHeight), radius, radius));
                 dc.DrawRoundedRectangle(Fill, null, new Rect(0, top, width * Value / 100, TrackHeight), radius, radius);
+                dc.Pop();
+            }
         }
 
         var label = (Text: HasValue ? FormatQuota(Value) : "暂不可用", Size: RenderSize,
@@ -173,7 +186,7 @@ internal sealed class QuotaPreviewBar : ProgressBar
         drawnReadout = label;
         var text = new FormattedText(label.Text,
             CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface(FontFamily, FontStyle, FontWeight, FontStretch), FontSize, Fill, label.Dpi);
+            new Typeface(FontFamily, FontStyle, FontWeight, FontStretch), HasValue ? FontSize : 12, ReadoutColor, label.Dpi);
         using var textDrawing = readout.Open();
         textDrawing.DrawText(text, new Point(ActualWidth - text.Width, (ActualHeight - text.Height) / 2));
     }

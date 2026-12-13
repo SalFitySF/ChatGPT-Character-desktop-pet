@@ -22,9 +22,22 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
     private readonly List<Spark> sparks = new(192);
     private readonly Random rng = new();
     private Rect panelRect;
-    private double sweepFront;
+    private readonly LinearGradientBrush ribbon = new()
+    {
+        MappingMode = BrushMappingMode.Absolute,
+        GradientStops =
+        {
+            new(Color.FromArgb(0, 125, 66, 220), 0),
+            new(Color.FromArgb(46, 155, 94, 242), .26),
+            new(Color.FromArgb(110, 212, 172, 255), .435),
+            new(Color.FromArgb(172, 250, 233, 255), .5),
+            new(Color.FromArgb(102, 194, 142, 255), .57),
+            new(Color.FromArgb(39, 135, 75, 230), .74),
+            new(Color.FromArgb(0, 125, 66, 220), 1)
+        }
+    };
+    private readonly RectangleGeometry shellClip = new() { RadiusX = 19, RadiusY = 19 };
     private double sweepIntensity;
-    private bool active;
     private bool isClosing;
     private double prevSpawnFront = double.NaN;
     private double spawnBudget;
@@ -47,7 +60,6 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
     internal void Reset()
     {
         sparks.Clear();
-        active = false;
         sweepIntensity = 0;
         prevSpawnFront = double.NaN;
         spawnBudget = 0;
@@ -57,7 +69,6 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
     internal void Start(bool closing)
     {
         isClosing = closing;
-        active = true;
         prevSpawnFront = double.NaN;
         spawnBudget = 0;
     }
@@ -65,10 +76,16 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
     internal void Update(Rect bounds, double front, double intensity, double delta, bool spawn)
     {
         panelRect = bounds;
-        sweepFront = front;
+        shellClip.Rect = bounds;
+        Vector diagonal = bounds.TopRight - bounds.BottomLeft;
+        double length = Math.Max(1, diagonal.Length);
+        Point center = bounds.BottomLeft + diagonal * front;
+        Vector halfBand = diagonal * (29 / length);
+        ribbon.StartPoint = center - halfBand;
+        ribbon.EndPoint = center + halfBand;
         sweepIntensity = Math.Clamp(intensity, 0, 1);
-        active = sweepIntensity > 0.001 || sparks.Count > 0;
 
+        double drag = Math.Exp(-2.4 * delta);
         for (int i = sparks.Count - 1; i >= 0; i--)
         {
             var s = sparks[i];
@@ -78,7 +95,6 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
                 sparks.RemoveAt(i);
                 continue;
             }
-            double drag = Math.Exp(-2.4 * delta);
             s.X += s.Vx * delta;
             s.Y += s.Vy * delta;
             s.Vx *= drag;
@@ -89,23 +105,23 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
 
         if (spawn && bounds.Width > 2 && bounds.Height > 2)
         {
-            double startFront = double.IsNaN(prevSpawnFront) ? Math.Max(0, front - 0.03) : prevSpawnFront;
-            double bandSpan = front - startFront;
+            double previous = double.IsNaN(prevSpawnFront) ? front : prevSpawnFront;
+            double startFront = Math.Max(0, Math.Min(previous, front));
+            double bandSpan = Math.Min(1, Math.Max(previous, front)) - startFront;
             prevSpawnFront = front;
 
-            if (bandSpan > 0.0005 && TryDiagonalSegment(bounds, Math.Clamp((startFront + front) * 0.5, 0, 1), out Point mid0, out Point mid1))
+            if (bandSpan > 0 && TryDiagonalSegment(bounds, Math.Clamp((startFront + front) * 0.5, 0, 1), out Point mid0, out Point mid1))
             {
                 double segLen = (mid1 - mid0).Length;
                 // Strictly area-proportional spawn budget across the swept diagonal strip -> uniform density left to right
-                double diagLen = Math.Sqrt(bounds.Width * bounds.Width + bounds.Height * bounds.Height);
-                double bandPx = bandSpan * diagLen;
-                spawnBudget += segLen * bandPx * 0.00145;
+                double bandPx = bandSpan * length;
+                spawnBudget += segLen * bandPx * 0.00128;
                 int count = (int)spawnBudget;
                 spawnBudget -= count;
 
                 if (count > 0)
                 {
-                    double invLen = 1.0 / diagLen;
+                    double invLen = (isClosing ? -1 : 1) / length;
                     double dirX = bounds.Width * invLen;
                     double dirY = -bounds.Height * invLen;
                     double baseOffset = rng.NextDouble();
@@ -134,7 +150,7 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
                             Vy = dirY * speed * driftSign - (4 + rng.NextDouble() * 10),
                             Age = 0,
                             Life = isClosing ? 0.17 + rng.NextDouble() * 0.15 : 0.16 + rng.NextDouble() * 0.14,
-                            Size = 2.4 + rng.NextDouble() * 4.0,
+                            Size = 1.8 + Math.Pow(rng.NextDouble(), 1.7) * 4.4,
                             Angle = rng.NextDouble() * 45,
                             Spin = (rng.NextDouble() - 0.5) * 90,
                             Kind = (byte)(rng.NextDouble() switch
@@ -150,54 +166,17 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
             }
         }
 
-        if (active || sparks.Count > 0) InvalidateVisual();
+        InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (!active && sparks.Count == 0) return;
-
         // 1. Luminous purple starlight ribbon hugging the diagonal reveal/conceal edge inside the rounded menu silhouette
         if (sweepIntensity > 0.005 && panelRect.Width > 2 && panelRect.Height > 2)
         {
-            var clip = new RectangleGeometry(panelRect, 19, 19);
-            dc.PushClip(clip);
+            dc.PushClip(shellClip);
             dc.PushOpacity(sweepIntensity);
-
-            double f = sweepFront;
-            var ribbon = new LinearGradientBrush
-            {
-                MappingMode = BrushMappingMode.Absolute,
-                StartPoint = new Point(panelRect.Left, panelRect.Bottom),
-                EndPoint = new Point(panelRect.Right, panelRect.Top),
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb(0x00, 0x7D, 0x42, 0xDC), f - 0.088),
-                    new GradientStop(Color.FromArgb(0x36, 0x9B, 0x5E, 0xF2), f - 0.042),
-                    new GradientStop(Color.FromArgb(0x88, 0xD4, 0xAC, 0xFF), f - 0.012),
-                    new GradientStop(Color.FromArgb(0xB4, 0xF2, 0xE2, 0xFF), f),
-                    new GradientStop(Color.FromArgb(0x82, 0xC2, 0x8E, 0xFF), f + 0.016),
-                    new GradientStop(Color.FromArgb(0x30, 0x87, 0x4B, 0xE6), f + 0.048),
-                    new GradientStop(Color.FromArgb(0x00, 0x7D, 0x42, 0xDC), f + 0.088)
-                }
-            };
             dc.DrawRectangle(ribbon, null, panelRect);
-
-            // Soft crisp glowing purple edge line along the border slice near the frontier
-            var borderGlow = new LinearGradientBrush
-            {
-                MappingMode = BrushMappingMode.Absolute,
-                StartPoint = new Point(panelRect.Left, panelRect.Bottom),
-                EndPoint = new Point(panelRect.Right, panelRect.Top),
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb(0x00, 0xC8, 0x9C, 0xFF), f - 0.11),
-                    new GradientStop(Color.FromArgb(0xD8, 0xEA, 0xD2, 0xFF), f),
-                    new GradientStop(Color.FromArgb(0x00, 0xC8, 0x9C, 0xFF), f + 0.11)
-                }
-            };
-            dc.DrawRoundedRectangle(null, new Pen(borderGlow, 2.0), panelRect, 19, 19);
-
             dc.Pop();
             dc.Pop();
         }
@@ -209,15 +188,20 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
             double envelope = Math.Sin(Math.PI * Math.Pow(p, 0.72));
             if (envelope <= 0.01) continue;
 
-            double twinkle = 0.78 + 0.22 * Math.Sin(p * Math.PI * 5 + s.Angle);
-            double alpha = envelope * twinkle;
+            double twinkle = .85 + .15 * Math.Sin(p * Math.PI * 3 + s.Angle);
+            // Fade the entire star, including its halo, before it meets the native window edge.
+            double clearance = Math.Min(Math.Min(s.X, ActualWidth - s.X), Math.Min(s.Y, ActualHeight - s.Y));
             double scale = s.Size * (0.55 + 0.55 * envelope);
+            double radius = s.Kind <= 1 ? scale * 1.9 : scale;
+            double edgeFade = Math.Clamp((clearance - radius) / 9, 0, 1);
+            double alpha = envelope * twinkle * edgeFade;
+            if (alpha < .01) continue;
 
             // Soft purple halo behind brighter stars
             if (s.Kind <= 1)
             {
                 dc.PushOpacity(alpha * 0.55);
-                dc.DrawEllipse(HaloBrush, null, new Point(s.X, s.Y), scale * 1.9, scale * 1.9);
+                dc.DrawEllipse(HaloBrush, null, new Point(s.X, s.Y), radius, radius);
                 dc.Pop();
             }
 
@@ -233,11 +217,10 @@ internal sealed class MenuStarlightOverlay : FrameworkElement
                 mat.Rotate(s.Angle);
                 mat.Translate(s.X, s.Y);
                 dc.PushTransform(new MatrixTransform(mat));
-                dc.DrawGeometry(s.Kind == 0 ? CoreBrush : s.Kind == 1 ? LilacBrush : VioletBrush, null, StarShape);
+                dc.DrawGeometry(s.Kind == 0 ? PurpleBrush : s.Kind == 1 ? LilacBrush : VioletBrush, null, StarShape);
                 if (s.Kind == 0)
                 {
                     // Subtle violet tint outline for brightest starlight cores
-                    dc.DrawGeometry(PurpleBrush, null, StarShape);
                     var inner = Matrix.Identity;
                     inner.Scale(0.68, 0.68);
                     dc.PushTransform(new MatrixTransform(inner));

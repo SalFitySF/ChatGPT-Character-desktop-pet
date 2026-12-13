@@ -43,6 +43,7 @@ internal sealed class PetWindow : Window
 
     private readonly DragExpression dragExpression = new();
     private EdgeRebound? edgeRebound;
+    private Drawing.Rectangle reboundWorkArea;
     private ReboundStage reboundStage;
     private double reboundStarted;
     private bool settleAfterPress;
@@ -304,10 +305,13 @@ internal sealed class PetWindow : Window
         bool suppressDragFace = farewell.IsActive && !farewell.IsAppear;
         art.SetDragFace(suppressDragFace ? DragFace.None : dragExpression.At(artNow, IsRebounding(wallNow)),
             artNow, dragExpression.DizzyUntil, immediateReboundFace);
-        art.Advance(artNow, delta, pointer, pointerWind: !suppressDragFace && hasCursor && pressed is null,
-            pendantTarget: !suppressDragFace && pendantGaze is Point target ? art.PointFromScreen(target) : null);
+        art.Advance(artNow, delta, pointer, pointerWind: !farewell.IsActive && !exiting && pressed is null && edgeRebound is null,
+            pendantTarget: !suppressDragFace && pendantGaze is Point target ? art.PointFromScreen(target) : null,
+            allowIdle: !menu.HasMessageDraft && !menu.IsTransitioning && !menu.IsQuotaPreviewActive);
+        if (art.TakeBonkInterruption()) dragExpression.Interrupt(artNow);
         if (art.PendantAvailable) pendantGaze = null;
         menu.SetSpeech(art.Speech);
+        if (art.FringeImpulse != 0) menu.OnBreeze(art.FringeImpulse);
         AdvanceMenuAndCard(wallNow);
         if (exiting && farewell.IsFinished && !menu.IsVisible) Close();
     }
@@ -531,17 +535,25 @@ internal sealed class PetWindow : Window
 
     private Point GetMenuSurfacePosition(Point start, Size petSize, Size menuSize)
     {
+        // Use the same monitor as the spring, including when the artwork's center overhangs it.
+        var work = edgeRebound is not null ? reboundWorkArea : NativeMethods.WorkArea(new Rect(start, petSize));
         var horizontal = ArtworkOffsets(petSize, VisualTreeHelper.GetDpi(this).DpiScaleX);
         start.X += horizontal.Left;
         petSize.Width = horizontal.Right - horizontal.Left;
-        var work = WorkArea(start + new Vector(petSize.Width / 2, petSize.Height / 2));
-        Point placement = GetMenuPosition(start, petSize, menuSize, menuSize.Height, work);
         var heights = menu.ViewHeights;
         double scale = menuSize.Height / menu.Height;
-        double from = GetMenuPosition(start, petSize, new Size(menuSize.Width, heights.From * scale), menuSize.Height, work).Y;
-        double to = heights.To == heights.From ? from :
+        Point from = GetMenuPosition(start, petSize, new Size(menuSize.Width, heights.From * scale), menuSize.Height, work);
+        if (!menu.IsTransitioning)
+        {
+            // Move the composed panel as a single image. Changing its WPF transform as the HWND
+            // moves lets the compositor briefly show a frame with the previous offset.
+            return new Point(from.X, from.Y - menu.ViewOffset * scale);
+        }
+
+        Point placement = GetMenuPosition(start, petSize, menuSize, menuSize.Height, work);
+        double to = heights.To == heights.From ? from.Y :
             GetMenuPosition(start, petSize, new Size(menuSize.Width, heights.To * scale), menuSize.Height, work).Y;
-        menu.SetViewOffsets((from - placement.Y) / scale, (to - placement.Y) / scale);
+        menu.SetViewOffsets((from.Y - placement.Y) / scale, (to - placement.Y) / scale);
         return placement;
     }
 
@@ -711,7 +723,8 @@ internal sealed class PetWindow : Window
         var size = PetDeviceSize();
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         double now = clock.Elapsed.TotalSeconds;
-        edgeRebound = EdgeRebound.Start(released, ActiveLimits(released, size, dpi), dpi);
+        reboundWorkArea = NativeMethods.WorkArea(new Rect(released, size));
+        edgeRebound = EdgeRebound.Start(released, PetOriginLimits(size, dpi, reboundWorkArea), dpi);
         reboundStarted = edgeRebound is null ? now : double.NaN;
         reboundStage = edgeRebound is null ? ReboundStage.None : ReboundStage.Preparing;
         if (edgeRebound is null)

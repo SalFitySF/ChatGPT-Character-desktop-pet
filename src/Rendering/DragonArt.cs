@@ -11,6 +11,7 @@ internal sealed class DragonArt : FrameworkElement
     public const double BodyWidth = 234;
     public const double ArtWidth = BodyWidth + 168;
     public const double ArtHeight = 324;
+    internal const double DissolveFeather = 18;
     internal const double AttackWingLength = 2.65;
     private const double AttackWingDownPose = -.73;
     private const double AttackWingUpPose = .72;
@@ -173,6 +174,13 @@ internal sealed class DragonArt : FrameworkElement
 
     private readonly DrawingGroup drawing = new();
     private readonly DrawingGroup spark = new() { Opacity = 0 };
+    private readonly DrawingGroup impact = new() { Opacity = 0 };
+    private readonly MatrixTransform impactPose = new();
+    private readonly CrownSweep crownSweep = new();
+    private readonly HeadPetting petting = new();
+    private readonly PettingFlowers flowers = new();
+    private int recoilDirection;
+    private bool bonkInterruptedDrag;
     private readonly DrawingGroup openingEyes;
     private readonly EyeArtwork eyeArtwork;
     private readonly DrawingGroup blush, brows, mouth;
@@ -203,6 +211,8 @@ internal sealed class DragonArt : FrameworkElement
     private readonly FringeSweep fringeSweep = new(new Rect((ArtWidth - BodyWidth) / 2, 26, BodyWidth, 287));
     private static readonly double[] ShoulderRibs = [540, 579, 631, 682, 731, 775, 816, 858];
     private readonly ReactionTimeline reactions = new();
+    private readonly IdleGestures idleGestures = new(Random.Shared);
+    private IdlePose idle;
     private readonly PendantClicks pendantClicks = new();
     private const double PendantExpressionFadeIn = .13;
     private const double DragFaceFade = .14;
@@ -280,6 +290,7 @@ internal sealed class DragonArt : FrameworkElement
         pose.Children.Add(eyeArtwork.Dizzy);
         pose.Children.Add(eyeArtwork.Blink.Drawing);
         pose.Children.Add(eyeArtwork.Happy);
+        pose.Children.Add(eyeArtwork.Squeezed);
 
         var surprisedMouth = new GeometryDrawing(Color("#D88B9C"), new Pen(Color("#6E4A55"), 3),
             new EllipseGeometry(new Point(525, 582), 8, 10));
@@ -317,9 +328,15 @@ internal sealed class DragonArt : FrameworkElement
         spark.Transform = sparkOffset;
         spark.Children.Add(new GeometryDrawing(Color("#D6B7FF"), new Pen(Brushes.White, 4), Sparkle));
         pose.Children.Add(spark);
+        impact.Transform = impactPose;
+        var rays = Shape("M -52,3 L -83,-34 M -6,-14 L -16,-74 M 39,-4 L 68,-47");
+        impact.Children.Add(new GeometryDrawing(null, RoundPen("#8155B0", 21), rays));
+        impact.Children.Add(new GeometryDrawing(null, RoundPen("#F4DEFF", 12), rays));
+        pose.Children.Add(impact);
         pose.Children.Add(question);
         MakeQuestion();
         scene.Children.Add(tailEffects.Drawing);
+        scene.Children.Add(flowers.Drawing);
 
         var placement = Matrix.Identity;
         placement.Scale(SpriteScale, SpriteScale);
@@ -333,7 +350,9 @@ internal sealed class DragonArt : FrameworkElement
 
     internal bool Trigger(Reaction value, int tailRoll, double? clickTime = null)
     {
-        bool faceAllowed = dragFace != DragFace.Dizzy &&
+        if (value is not (Reaction.None or Reaction.Notice))
+            idleGestures.Yield(time, immediate: value == Reaction.Bonk);
+        bool faceAllowed = value == Reaction.Bonk || dragFace != DragFace.Dizzy &&
             (value != Reaction.Horn || (dragFace == DragFace.None && PendantAvailable));
         if (value == Reaction.Tail) value = ReactionTimeline.ChooseTail(tailRoll);
         var spec = ReactionTimeline.Spec(value);
@@ -350,7 +369,7 @@ internal sealed class DragonArt : FrameworkElement
                 case PendantClicks.Result.Detach:
                     releasePendant = true;
                     pendantDetachedAt = clicked;
-                    pendantFaceInterruptedAt = faceAllowed ? double.PositiveInfinity : double.NegativeInfinity;
+                    pendantFaceInterruptedAt = faceAllowed && !BonkActive ? double.PositiveInfinity : double.NegativeInfinity;
                     reactions.InterruptHornFace(clicked);
                     pendant.Drawing.Opacity = 0;
                     blinkStart = double.NegativeInfinity;
@@ -358,6 +377,13 @@ internal sealed class DragonArt : FrameworkElement
             }
         }
         if (!reactions.TryStart(value, time, faceAllowed)) return false;
+        if (value == Reaction.Bonk)
+        {
+            // Consume interrupted drag/pendant faces so they cannot resume after the flinch.
+            bonkInterruptedDrag = true;
+            pendantFaceInterruptedAt = double.NegativeInfinity;
+            ChangeDragFace(DragFace.None, time);
+        }
         if (faceAllowed && (spec.Parts & PetParts.Face) != 0)
         {
             nextBlink = Math.Max(nextBlink, time + spec.Duration + .35);
@@ -370,9 +396,14 @@ internal sealed class DragonArt : FrameworkElement
     {
         farewellSmile = Math.Clamp(smile, 0, 1);
         farewellHeadTilt = headTiltDegrees;
-        if (dissolveCutY is not double cutY)
+        if (dissolveCutY is not double cutY || cutY >= ArtHeight + DissolveFeather)
         {
             if (OpacityMask is not null) OpacityMask = null;
+            return;
+        }
+        if (cutY <= -DissolveFeather)
+        {
+            if (OpacityMask != Brushes.Transparent) OpacityMask = Brushes.Transparent;
             return;
         }
         if (dissolveMask is null)
@@ -387,11 +418,8 @@ internal sealed class DragonArt : FrameworkElement
                 GradientStops = { dissolveStopOpaque, dissolveStopClear }
             };
         }
-        const double feather = 18.0;
-        dissolveStopOpaque!.Color = Colors.Black;
-        dissolveStopClear!.Color = Colors.Transparent;
-        dissolveStopOpaque.Offset = (cutY - feather) / ArtHeight;
-        dissolveStopClear.Offset = (cutY + feather) / ArtHeight;
+        dissolveStopOpaque!.Offset = (cutY - DissolveFeather) / ArtHeight;
+        dissolveStopClear!.Offset = (cutY + DissolveFeather) / ArtHeight;
         if (!ReferenceEquals(OpacityMask, dissolveMask)) OpacityMask = dissolveMask;
     }
 
@@ -404,7 +432,16 @@ internal sealed class DragonArt : FrameworkElement
 
 
     internal bool PendantAvailable => !pendantClicks.Detached;
+    private bool BonkActive => Elapsed(Reaction.Bonk) < ReactionTimeline.BonkDuration;
+
+    internal bool TakeBonkInterruption()
+    {
+        bool interrupted = bonkInterruptedDrag;
+        bonkInterruptedDrag = false;
+        return interrupted;
+    }
     internal PetSpeech Speech { get; private set; }
+    internal double FringeImpulse { get; private set; }
 
     internal PendantLaunch? TakePendantLaunch()
     {
@@ -420,6 +457,16 @@ internal sealed class DragonArt : FrameworkElement
 
     internal void SetDragFace(DragFace face, double now, double recoveryAt = double.PositiveInfinity, bool immediate = false)
     {
+        if (reactions.Elapsed(Reaction.Bonk, now) < ReactionTimeline.BonkDuration)
+        {
+            if (face != DragFace.None) bonkInterruptedDrag = true;
+            return;
+        }
+        ChangeDragFace(face, now, recoveryAt, immediate);
+    }
+
+    private void ChangeDragFace(DragFace face, double now, double recoveryAt = double.PositiveInfinity, bool immediate = false)
+    {
         bool extendsDizziness = face == DragFace.Dizzy && double.IsFinite(dizzyUntil) && double.IsPositiveInfinity(recoveryAt);
         if (face != dragFace || extendsDizziness)
         {
@@ -431,7 +478,10 @@ internal sealed class DragonArt : FrameworkElement
                 reactions.InterruptFaces(now);
                 if (!PendantAvailable) pendantFaceInterruptedAt = Math.Min(pendantFaceInterruptedAt, now);
             }
-            if (face != DragFace.None) reactions.InterruptHornFace(now, immediate);
+            if (face != DragFace.None)
+            {
+                reactions.InterruptHornFace(now, immediate);
+            }
             dragFace = face;
         }
         else if (immediate)
@@ -465,20 +515,37 @@ internal sealed class DragonArt : FrameworkElement
     private static double FadeInterruptedFace(double now, double interruptedAt) =>
         1 - Smooth(Math.Clamp((now - interruptedAt) / PendantExpressionFadeIn, 0, 1));
 
-    public void Advance(double now, double delta, Point? pointer, bool pointerWind = true, Point? pendantTarget = null)
+    public void Advance(double now, double delta, Point? pointer, bool pointerWind = true,
+        Point? pendantTarget = null, bool allowIdle = true)
     {
         time = now;
         double calm = 1 - farewellSmile;
+        Point? crownPointer = pointerWind && farewellSmile == 0 ? pointer : null;
+        bool priorityFace = dragFace != DragFace.None || farewellSmile > 0 || !PendantAvailable;
+        petting.Advance(now, delta, crownPointer, priorityFace ||
+            reactions.IsOccupied(PetParts.Face | PetParts.Tail, now));
+        int sweep = crownSweep.Sample(now, crownPointer, petting.Repeating);
+        if (sweep != 0 && Trigger(Reaction.Bonk)) recoilDirection = sweep;
+        double affection = BonkActive ? 0 : petting.Weight;
+        flowers.Update(now - petting.Started, affection);
+        double wind = fringeSweep.Sample(time, pointerWind ? pointer : null);
+        FringeImpulse = wind;
+        if (priorityFace || affection > 0) idleGestures.Yield(now, immediate: true);
+        idle = idleGestures.Advance(now, allowIdle && pointerWind && !priorityFace && affection == 0 && wind == 0);
+        double bonk = Elapsed(Reaction.Bonk);
         double headElapsed = Elapsed(Reaction.Head);
         double hop = Lift(Elapsed(Reaction.Body)), headTap = Lift(headElapsed);
         double happy = Elapsed(Reaction.TailHappy);
+        bool watching = idle.Action == IdleAction.Tail && happy >= ReactionTimeline.Spec(Reaction.TailHappy).Duration;
+        if (watching) happy = idle.Time;
         var (rebound, caught, dizzy) = DragFaceOpacity(now);
         rebound *= calm;
         caught *= calm;
         dizzy *= calm;
         double ordinaryFace = Math.Clamp(1 - rebound - caught - dizzy, 0, 1);
         double dizzyTime = Math.Max(0, now - dizzyStarted);
-        double tailLook = TailLook(happy) * Math.Min(ordinaryFace, FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.TailHappy))) * calm;
+        double tailAttention = watching ? idle.Weight : FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.TailHappy));
+        double tailLook = TailLook(happy) * Math.Min(ordinaryFace, tailAttention) * calm;
         double bob = (Math.Sin(time * 2.5) * 5 - 43 * hop - 9 * headTap - 7 * Lift(Elapsed(Reaction.Notice))) * (.35 + .65 * calm);
         bodyPose.Matrix = new Matrix(1, 0, 0, 1, 0, bob);
 
@@ -489,39 +556,46 @@ internal sealed class DragonArt : FrameworkElement
         Speech = CurrentSpeech(now);
         double pendantFace = Math.Min(ordinaryFace, FadeInterruptedFace(now, pendantFaceInterruptedAt)) * calm;
         double surprise = pendantFace * (1 - pendantOpacity) * Smooth(Math.Clamp((now - pendantDetachedAt) / PendantExpressionFadeIn, 0, 1));
+        double hurt = Math.Min(ordinaryFace - surprise, FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Bonk))) * calm;
+        double pout = hurt * LayerAmount(bonk, 0, .065, .92, ReactionTimeline.BonkDuration);
+        eyeArtwork.Squeezed.Opacity = hurt * LayerAmount(bonk, 0, .052, .62, .79);
         double hornFace = FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Horn)) * calm;
         double coldFace = Math.Min(ordinaryFace - surprise, hornFace);
         pendant.Drawing.Opacity = pendantOpacity;
         pendantExpression.Opacity = surprise;
-        double wind = fringeSweep.Sample(time, pointerWind ? pointer : null);
         double wingBeat = AttackWingBeat(AttackWingTime(hornElapsed, 0));
         double headShake = 2.7 * Math.Sin(dizzyTime * Math.Tau / DizzyHeadPeriod) * dizzy + farewellHeadTilt;
-        rig.Pose(time, delta, hop, headTap, wingBeat + WingBeat(wingElapsed), wind, tailLook, headShake);
+        double flinch = AnimateImpact(bonk, hurt);
+        headShake += recoilDirection * (3.1 * flinch + 1.4 * pout);
+        headShake += 3.8 * petting.Lean + affection * (1.3 + .8 * Math.Sin(time * 4.2));
+        rig.Pose(time, delta, hop, headTap, wingBeat + WingBeat(wingElapsed), wind, tailLook, headShake, flinch, idle);
         double flame = Elapsed(Reaction.TailFlame);
         double tuck = Elapsed(Reaction.Tail);
-        tail.Pose(time, tuck, flame, happy);
+        tail.Pose(time, tuck, flame, happy, watching ? idle.Weight : 1, affection);
         Point tailTip = tail.PosedTip;
         bodySkin.Update(rig);
         tailEffects.Update(flame, tailTip);
         double flutter = 1.65 * Math.Sin(time * 3.4) * (1 - attack.Wings);
-        leftWing.Move(flutter, wingElapsed, hornElapsed);
-        rightWing.Move(flutter, wingElapsed, hornElapsed);
+        leftWing.Move(flutter, wingElapsed, hornElapsed, idle);
+        rightWing.Move(flutter, wingElapsed, hornElapsed, idle);
         GrowWingSpurs(attack.Wings, wingBeat);
         MoveHair(delta, wind);
         AnimateCowlick(Elapsed(Reaction.Cowlick), Math.Min(ordinaryFace - surprise,
             FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Cowlick))) * calm);
-        pendant.Advance(delta);
-        AnimateEars();
-        AnimateEyes(pointer, delta, tailLook, tailTip, pendantTarget, surprise, dizzy);
+        pendant.Advance(delta, idle.Wind);
+        AnimateEars(pout);
+        double smile = Math.Max(affection, Math.Max(farewellSmile, idle.Smile));
+        AnimateEyes(pointer, delta, tailLook, tailTip, pendantTarget, surprise, dizzy, smile);
         blush.Opacity = Math.Min(1, (1 - attack.Blush * coldFace) * (1 - .3 * surprise) + farewellSmile);
-        mouth.Opacity = Math.Max(farewellSmile, Math.Max(0, ordinaryFace - surprise - Math.Max(puzzled.Opacity, attack.Smirk * coldFace)));
-        brows.Opacity = Math.Min(1, mouth.Opacity + rebound + dizzy);
-        reboundMouth.Opacity = rebound;
-        caughtExpression.Opacity = caught;
+        double smallO = idle.Wonder + idle.Startled;
+        mouth.Opacity = Math.Max(farewellSmile, Math.Max(0, ordinaryFace - surprise - pout - smallO - Math.Max(puzzled.Opacity, attack.Smirk * coldFace)));
+        brows.Opacity = Math.Min(1, mouth.Opacity + rebound + dizzy + smallO);
+        reboundMouth.Opacity = Math.Max(rebound, smallO);
+        caughtExpression.Opacity = caught + pout;
         dizzyMouth.Opacity = dizzy;
         attackShadow.Opacity = attack.Shadow * coldFace;
         glower.Opacity = attack.Smirk * coldFace;
-        eyeArtwork.SetExpression(attack.Eyes * coldFace, dizzy, dizzyTime * DizzyEyeDegreesPerSecond % 360, farewellSmile);
+        eyeArtwork.SetExpression(attack.Eyes * coldFace, dizzy, dizzyTime * DizzyEyeDegreesPerSecond % 360, smile);
         MoveFringe(delta, wind);
 
         spark.Opacity = headElapsed < .47 ? Math.Sin(Math.PI * headElapsed / .47) : 0;
@@ -533,16 +607,18 @@ internal sealed class DragonArt : FrameworkElement
 
     private PetSpeech CurrentSpeech(double now)
     {
+        if (BonkActive) return PetSpeech.Bonk;
         if (dragFace == DragFace.Dizzy) return PetSpeech.Dizzy;
         if (dragFace == DragFace.Caught) return PetSpeech.Caught;
         if (dragFace == DragFace.Rebound) return PetSpeech.Normal;
         if (!PendantAvailable && now < pendantFaceInterruptedAt) return PetSpeech.PendantLost;
+        if (petting.Active) return PetSpeech.HeadPats;
         if (HasFace(Reaction.Horn)) return PetSpeech.Cold;
         if (HasFace(Reaction.Cowlick)) return PetSpeech.Cowlick;
         if (Active(Reaction.Tail)) return PetSpeech.TailHidden;
         if (Active(Reaction.TailFlame)) return PetSpeech.TailFlame;
         if (Active(Reaction.TailHappy)) return PetSpeech.TailHappy;
-        return PetSpeech.Normal;
+        return idle.Speech;
 
         bool Active(Reaction action) => Elapsed(action) < ReactionTimeline.Spec(action).Duration;
         bool HasFace(Reaction action) => Active(action) && now < reactions.FaceInterruptedAt(action);
@@ -552,13 +628,34 @@ internal sealed class DragonArt : FrameworkElement
 
     internal static double TailLook(double elapsed) => LayerAmount(elapsed, 0, .24, 1.85, 2.13);
 
-    private void AnimateEars()
+    private double AnimateImpact(double elapsed, double weight)
+    {
+        if (elapsed >= ReactionTimeline.BonkDuration || weight == 0)
+        {
+            impact.Opacity = 0;
+            return 0;
+        }
+        // A quick compression, a small overshoot and a softer settling beat.
+        double drop = LayerAmount(elapsed, 0, .085, .09, .24)
+            - .23 * LayerAmount(elapsed, .13, .24, .24, .38)
+            + .10 * LayerAmount(elapsed, .28, .39, .39, .62);
+        impact.Opacity = weight * LayerAmount(elapsed, 0, .045, .15, .34);
+        double travel = 1 - Math.Pow(1 - Math.Min(1, elapsed / .34), 3);
+        var matrix = Matrix.Identity;
+        matrix.Scale(.52 + .58 * travel, .52 + .58 * travel);
+        matrix.Rotate(-recoilDirection * (19 + 12 * travel));
+        matrix.Translate(525 - recoilDirection * (91 + 38 * travel), 121 - 35 * travel);
+        impactPose.Matrix = matrix;
+        return drop * weight;
+    }
+
+    private void AnimateEars(double pout)
     {
         var ear = Matrix.Identity;
-        ear.RotateAt(SpringAngle(Elapsed(Reaction.LeftEar), 13, 33, 5.4), 308, 538);
+        ear.RotateAt(SpringAngle(Elapsed(Reaction.LeftEar), 13, 33, 5.4) - 9 * pout + idle.Ear(false), 308, 538);
         leftEarPose.Matrix = ear;
         ear = Matrix.Identity;
-        ear.RotateAt(-SpringAngle(Elapsed(Reaction.RightEar), 13, 33, 5.4), SpriteWidth - 308, 538);
+        ear.RotateAt(-SpringAngle(Elapsed(Reaction.RightEar), 13, 33, 5.4) + 9 * pout - idle.Ear(true), SpriteWidth - 308, 538);
         rightEarPose.Matrix = ear;
     }
 
@@ -595,8 +692,8 @@ internal sealed class DragonArt : FrameworkElement
         DampedSpring.Advance(ref leftLockWind, ref leftLockVelocity, delta, 19.5, 7.7);
         DampedSpring.Advance(ref rightLockWind, ref rightLockVelocity, delta, 18.1, 7.4);
 
-        MoveShoulderLock(leftShoulder, RigArtwork.Get("hair-side-left").Bounds, leftLockWind, 0);
-        MoveShoulderLock(rightShoulder, RigArtwork.Get("hair-side-right").Bounds, rightLockWind, .65);
+        MoveShoulderLock(leftShoulder, RigArtwork.Get("hair-side-left").Bounds, leftLockWind + 27 * idle.Wind, 0);
+        MoveShoulderLock(rightShoulder, RigArtwork.Get("hair-side-right").Bounds, rightLockWind + 23 * idle.Wind, .65);
     }
 
     private static SpriteMesh CreateShoulderLock(DrawingGroup pose, bool right)
@@ -652,9 +749,9 @@ internal sealed class DragonArt : FrameworkElement
         {
             double y = fringeRibs[i];
             double weight = Smooth(Math.Clamp((y - 374) / 167, 0, 1));
-            double idle = 1.6 * Math.Sin(time * 1.63 - .4 * weight);
-            double bend = (fringeBend + idle) * weight;
-            double tip = (fringeTip + .84 * idle) * weight;
+            double sway = 1.6 * Math.Sin(time * 1.63 - .4 * weight) + 11 * idle.Wind;
+            double bend = (fringeBend + sway) * weight;
+            double tip = (fringeTip + .84 * sway) * weight;
             fringe.SetSection(i, new Point(bounds.Left + bend, y - .12 * Math.Abs(fringeTip) * weight),
                 new Point(bounds.Right + tip, y - .22 * Math.Abs(fringeBend) * weight));
         }
@@ -664,6 +761,9 @@ internal sealed class DragonArt : FrameworkElement
     private void AnimateCowlick(double elapsed, double faceWeight)
     {
         double wobble = elapsed is >= 0 and < 1.5 ? 14 * Math.Exp(-3.9 * elapsed) * Math.Sin(elapsed * 25) : 0;
+        wobble += recoilDirection * SpringAngle(Elapsed(Reaction.Bonk), 23, 30, 6.4);
+        wobble += 7 * idle.Wind + 8 * petting.Lean;
+        if (idle.Action == IdleAction.Doze) wobble += idle.Weight * SpringAngle(idle.Time - 2.32, 16, 21, 4.2);
         double bend = Math.Tan((1.8 * Math.Sin(time * 2.25) + wobble) * Math.PI / 180);
         // The exposed tip bends farther than the pinned root at the crown.
         cowlickPose.Matrix = new Matrix(1, 0, -bend, 1, bend * 211, 0);
@@ -674,7 +774,7 @@ internal sealed class DragonArt : FrameworkElement
         questionOffset.Y = 39 - 24 * Math.Min(1, Math.Max(0, elapsed) / .35);
     }
 
-    private void AnimateEyes(Point? pointer, double delta, double tailLook, Point tailTip, Point? pendantTarget, double surprise, double dizzy)
+    private void AnimateEyes(Point? pointer, double delta, double tailLook, Point tailTip, Point? pendantTarget, double surprise, double dizzy, double smile)
     {
         Vector pointerOffset = pointer is Point position ? position - new Point(ArtWidth / 2, 116) : default;
         var target = new Vector(Math.Clamp(pointerOffset.X / 18, -5, 5), Math.Clamp(pointerOffset.Y / 24, -3, 3));
@@ -687,6 +787,17 @@ internal sealed class DragonArt : FrameworkElement
             tailFocus = new Vector(13.2 * direction.X, 9.7 * direction.Y);
         }
         Vector look = gaze + ((tailFocus ?? gaze) - gaze) * tailLook;
+        double side = idle.Side;
+        if (side != 0)
+        {
+            double height = idle.Action switch
+            {
+                IdleAction.Wings => 6.6,
+                IdleAction.Breeze => 1.8,
+                _ => -3
+            };
+            look += (new Vector(12 * Math.Sign(side), height) - look) * Math.Abs(side);
+        }
         if (pendantTarget is Point focus && surprise > 0)
         {
             var head = rig.Head.World.Matrix;
@@ -698,14 +809,14 @@ internal sealed class DragonArt : FrameworkElement
         }
         eyeArtwork.Look(look);
 
-        if (farewellSmile == 0 && dragFace != DragFace.Dizzy && dragFace != DragFace.Rebound && dizzy == 0 && time >= nextBlink && PendantAvailable && !reactions.IsOccupied(PetParts.Face, time))
+        if (idle.Action == IdleAction.None && smile == 0 && dragFace != DragFace.Dizzy && dragFace != DragFace.Rebound && dizzy == 0 && time >= nextBlink && PendantAvailable && !reactions.IsOccupied(PetParts.Face, time))
         {
             blinkStart = time;
             nextBlink = time + 2.5 + Random.Shared.NextDouble() * 4;
         }
         double elapsed = time - blinkStart;
-        double blink = PendantAvailable ? BlinkProgress(elapsed) : 0;
-        openingEyes.Opacity = eyeArtwork.Blink.Show(blink, (1 - dizzy) * (1 - farewellSmile));
+        double blink = PendantAvailable ? Math.Max(idle.Closed, BlinkProgress(elapsed)) : 0;
+        openingEyes.Opacity = eyeArtwork.Blink.Show(blink, (1 - dizzy) * (1 - smile) * (1 - eyeArtwork.Squeezed.Opacity));
     }
 
     internal static double WingBeat(double elapsed) => elapsed switch
@@ -992,12 +1103,30 @@ internal sealed class DragonArt : FrameworkElement
 
         public void AddTo(DrawingGroup pose) => pose.Children.Add(layer);
 
-        public void Move(double flutter, double elapsed, double hornElapsed)
+        public void Move(double flutter, double elapsed, double hornElapsed, IdlePose idle)
         {
+            double practice = idle.WingTime(mirrored);
+            double Stroke(double lag)
+            {
+                double manual = WingBeat(elapsed - lag);
+                if (!double.IsFinite(practice)) return manual;
+                double t = practice - lag;
+                // Two small beats, each with a quicker lift and a softer return. No horn spread.
+                double pair = t switch
+                {
+                    < 0 or >= 1.24 => 0,
+                    < .15 => WingStroke(t / .15, 0, .79, .45),
+                    < .38 => WingStroke((t - .15) / .23, .79, -.91, 2.5),
+                    < .65 => WingStroke((t - .38) / .27, -.91, .88, .65),
+                    < .89 => WingStroke((t - .65) / .24, .88, -.82, 2.5),
+                    _ => WingStroke((t - .89) / .35, -.82, 0, 1.1)
+                };
+                return Math.Clamp(manual + pair * idle.Weight, -1.55, 1.18);
+            }
             double x = Ribs[0];
             double drop = 0;
             double midWingTime = AttackWingTime(hornElapsed, .5);
-            double dusk = .14 * Math.Max(0, -WingBeat(elapsed - .04) - AttackWingBeat(midWingTime)) +
+            double dusk = .14 * Math.Max(0, -Stroke(.04) - AttackWingBeat(midWingTime)) +
                 .14 * WingSpread(midWingTime);
             var sway = Matrix.Identity;
             sway.RotateAt(flutter, Ribs[0], RootHeight);
@@ -1007,7 +1136,7 @@ internal sealed class DragonArt : FrameworkElement
                 double offset = Math.Max(0, (double)(i - 2) / (Ribs.Length - 3));
                 double bend = i < 2 ? 0 : i == 2 ? .28 : 1;
                 double attackElapsed = AttackWingTime(hornElapsed, offset);
-                double beat = WingBeat(elapsed - .08 * offset) + AttackWingBeat(attackElapsed);
+                double beat = Stroke(.08 * offset) + AttackWingBeat(attackElapsed);
                 double spread = WingSpread(attackElapsed);
                 if (i > 0)
                 {

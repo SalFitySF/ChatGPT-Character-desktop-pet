@@ -20,6 +20,8 @@ Her transparent window stays on top and out of your taskbar. And if you launch t
 
 Try tapping her tail. Sometimes she tucks it behind her back. Sometimes she gives it a happy little wag. And every so often… see that tiny violet flame at the tip?
 
+For a gentle head pat, move your cursor back and forth across the top of her head three times. No need to click. She’ll close her eyes and lean into your hand. Where did those little purple flowers come from?
+
 ## A few words from her
 
 **Right-click her → 设置 (Settings) → uncheck both 剩余额度 (Remaining quota) and 重置倒计时 (Reset countdown) → 返回 (Back).** Now she has the space where the numbers used to be.
