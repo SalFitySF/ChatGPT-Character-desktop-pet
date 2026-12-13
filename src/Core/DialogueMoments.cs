@@ -40,23 +40,6 @@ internal static partial class PetDialogue
     private static string Pair(Random random, string previous, string first, string second) =>
         previous == first ? second : previous == second || random.Next(2) == 0 ? first : second;
 
-    internal static bool IsGreeting(string text)
-    {
-        string key = Phrase(text.Trim());
-        while (key.Length > 0)
-        {
-            string candidate = WithoutAddress(key);
-            if (candidate is "你好" or "嗨" or "嗨嗨" or "哈喽" or "哈啰" or "HELLO" or "HI"
-                or "早安" or "早" or "早上好" or "早安安" or "早早早" or "早晨好" or "GOODMORNING"
-                or "在吗" or "你在吗" or "还在吗" or "你还在吗" or "我回来了" or "我回来" or "回来了")
-                return true;
-            if (candidate.Length < key.Length) key = candidate;
-            else if (Endings.Contains(key[^1])) key = key[..^1].TrimEnd(Separators);
-            else break;
-        }
-        return false;
-    }
-
     // Only match a complete greeting. Keep the original message local to this submission.
     internal static string OnSubmit(Random random, string previous, string text)
     {

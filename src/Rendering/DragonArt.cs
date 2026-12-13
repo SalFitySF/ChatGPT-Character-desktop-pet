@@ -198,10 +198,9 @@ internal sealed class DragonArt : FrameworkElement
     private readonly MatrixTransform bodyPose = new();
     private readonly CharacterRig rig = new();
     private readonly BodySkin bodySkin;
-    private readonly ArticulatedArm rightArmRig;
     private readonly HeadSkin headSkin;
     private readonly TailEffects tailEffects;
-    private readonly MatrixTransform backHairTurn = new(), faceFrontTurn = new();
+    private readonly MatrixTransform backHairTurn = new(), faceFrontTurn = new(), headShadowTurn = new();
     private readonly MatrixTransform leftEarTurn = new(), rightEarTurn = new();
     private readonly MatrixTransform leftHornTurn = new(), rightHornTurn = new();
     private readonly MatrixTransform cowlickTurn = new(), pendantTurn = new();
@@ -209,6 +208,7 @@ internal sealed class DragonArt : FrameworkElement
     private readonly MatrixTransform leftEarPose = new(), rightEarPose = new();
     private readonly MatrixTransform leftSpurPose = new(), rightSpurPose = new();
     private double headYaw, headPitch;
+    internal bool HeadFollowsCursor { get; set; } = true;
     private readonly TranslateTransform sparkOffset = new();
     private readonly TranslateTransform questionOffset = new(0, 40);
     private readonly Wing leftWing, rightWing;
@@ -271,10 +271,6 @@ internal sealed class DragonArt : FrameworkElement
         scene.Children.Add(back);
         bodySkin = new BodySkin(RigArtwork.Get("body"));
         scene.Children.Add(bodySkin.Drawing);
-        rightArmRig = new ArticulatedArm();
-        scene.Children.Add(rightArmRig.BackSleeveDrawing);
-        scene.Children.Add(rightArmRig.ArmDrawing);
-        scene.Children.Add(rightArmRig.FrontSleeveDrawing);
         var locks = new DrawingGroup { Transform = rig.Head.World };
         leftShoulder = CreateShoulderLock(locks, false);
         rightShoulder = CreateShoulderLock(locks, true);
@@ -315,7 +311,7 @@ internal sealed class DragonArt : FrameworkElement
         puzzled.Children.Add(new GeometryDrawing(null, new Pen(Color("#A47789"), 4) { StartLineCap = PenLineCap.Round,
             EndLineCap = PenLineCap.Round }, QuestionBrows));
         faceFront.Children.Add(puzzled);
-        AddExpressions(faceFront);
+        AddExpressions(pose, faceFront);
         pose.Children.Add(eyeArtwork.Glow);
         pendantExpression.Children.Add(RigArtwork.Get("pendant-brow-left").Draw());
         pendantExpression.Children.Add(RigArtwork.Get("pendant-brow-right").Draw());
@@ -450,7 +446,6 @@ internal sealed class DragonArt : FrameworkElement
     {
         double pixelsPerArtworkUnit = scale * SpriteScale;
         bodySkin.SetDisplayScale(pixelsPerArtworkUnit);
-        rightArmRig.SetDisplayScale(pixelsPerArtworkUnit);
         headSkin.SetDisplayScale(pixelsPerArtworkUnit);
         tail.SetDisplayScale(pixelsPerArtworkUnit);
     }
@@ -588,35 +583,25 @@ internal sealed class DragonArt : FrameworkElement
         double coldFace = Math.Min(ordinaryFace - surprise, hornFace);
         pendant.Drawing.Opacity = pendantOpacity;
         pendantExpression.Opacity = surprise;
-        double waveElapsed = Elapsed(Reaction.Wave);
-        double waveLift = LayerAmount(waveElapsed, 0, .42, 2.05, 2.72) * calm;
-        double waveOsc = waveElapsed is >= .30 and <= 2.25
-            ? Math.Sin((waveElapsed - .30) * 11.2) * LayerAmount(waveElapsed, .30, .50, 1.95, 2.25) : 0;
-        double rightForearmWave = 16.5 * waveOsc * calm;
-        double waveSmile = LayerAmount(waveElapsed, .18, .28, 2.08, 2.20) * calm;
-
         double wingBeat = AttackWingBeat(AttackWingTime(hornElapsed, 0));
         double headShake = 2.7 * Math.Sin(dizzyTime * Math.Tau / DizzyHeadPeriod) * dizzy + farewellHeadTilt;
         double flinch = AnimateImpact(bonk, hurt);
         headShake += recoilDirection * (3.1 * flinch + 1.4 * pout);
         headShake += 3.8 * petting.Lean + affection * (1.3 + .8 * Math.Sin(time * 4.2));
-        headShake -= 4.2 * waveLift;
-        rig.Pose(time, delta, hop, headTap, wingBeat + WingBeat(wingElapsed), wind, tailLook, headShake, flinch, idle,
-            waveLift, rightForearmWave);
+        rig.Pose(time, delta, hop, headTap, wingBeat + WingBeat(wingElapsed), wind, tailLook, headShake, flinch, idle);
         double flame = Elapsed(Reaction.TailFlame);
         double tuck = Elapsed(Reaction.Tail);
-        tail.Pose(time, tuck, flame, happy, watching ? idle.Weight : 1, Math.Max(affection, 0.45 * waveLift));
+        tail.Pose(time, tuck, flame, happy, watching ? idle.Weight : 1, affection);
         Point tailTip = tail.PosedTip;
         bodySkin.Update(rig);
-        rightArmRig.Update(rig, time, delta, wind + idle.Wind, waveLift);
         tailEffects.Update(flame, tailTip);
         double flutter = 1.65 * Math.Sin(time * 3.4) * (1 - attack.Wings);
         leftWing.Move(flutter, wingElapsed, hornElapsed, idle);
         rightWing.Move(flutter, wingElapsed, hornElapsed, idle);
         GrowWingSpurs(attack.Wings, wingBeat);
 
-        // Live2D 2.5D head yaw & pitch (follows cursor softly, plus expressive turns for tail look, waving, idle & pendant)
-        var headTurn = AdvanceHeadTurn(pointer, delta, pointerWind, tailLook, tailTip, pendantTarget, surprise, waveLift, dizzy, calm);
+        // Live2D 2.5D head yaw & pitch: cursor tracking obeys HeadFollowsCursor toggle; expressive actions always turn smoothly.
+        var headTurn = AdvanceHeadTurn(pointer, delta, pointerWind, tailLook, pendantTarget, surprise, dizzy, calm);
         ApplyHeadTurn(headTurn);
 
         MoveHair(delta, wind, headTurn);
@@ -624,11 +609,11 @@ internal sealed class DragonArt : FrameworkElement
             FadeInterruptedFace(now, reactions.FaceInterruptedAt(Reaction.Cowlick))) * calm);
         pendant.Advance(delta, idle.Wind);
         AnimateEars(pout);
-        double smile = Math.Max(Math.Max(affection, waveSmile), Math.Max(farewellSmile, idle.Smile));
+        double smile = Math.Max(affection, Math.Max(farewellSmile, idle.Smile));
         AnimateEyes(pointer, delta, tailLook, tailTip, pendantTarget, surprise, dizzy, smile);
-        blush.Opacity = Math.Min(1, (1 - attack.Blush * coldFace) * (1 - .3 * surprise) + Math.Max(farewellSmile, 0.35 * waveSmile));
+        blush.Opacity = Math.Min(1, (1 - attack.Blush * coldFace) * (1 - .3 * surprise) + farewellSmile);
         double smallO = idle.Wonder + idle.Startled;
-        mouth.Opacity = Math.Max(Math.Max(farewellSmile, waveSmile), Math.Max(0, ordinaryFace - surprise - pout - smallO - Math.Max(puzzled.Opacity, attack.Smirk * coldFace)));
+        mouth.Opacity = Math.Max(farewellSmile, Math.Max(0, ordinaryFace - surprise - pout - smallO - Math.Max(puzzled.Opacity, attack.Smirk * coldFace)));
         brows.Opacity = Math.Min(1, mouth.Opacity + rebound + dizzy + smallO);
         reboundMouth.Opacity = Math.Max(rebound, smallO);
         caughtExpression.Opacity = caught + pout;
@@ -703,10 +688,10 @@ internal sealed class DragonArt : FrameworkElement
         elapsed is >= 0 and < 1.45 ? degrees * Math.Sin(elapsed * frequency) * Math.Exp(-damping * elapsed) : 0;
 
     private HeadTurnPose AdvanceHeadTurn(Point? pointer, double delta, bool pointerWind, double tailLook,
-        Point tailTip, Point? pendantTarget, double surprise, double waveLift, double dizzy, double calm)
+        Point? pendantTarget, double surprise, double dizzy, double calm)
     {
         double targetYaw = 0, targetPitch = 0;
-        if (pointer is Point pos && pointerWind && calm > 0.05)
+        if (HeadFollowsCursor && pointer is Point pos && pointerWind && calm > 0.05)
         {
             Vector offset = pos - new Point(ArtWidth / 2, 116);
             targetYaw = Math.Clamp(offset.X / 155.0, -0.58, 0.58);
@@ -725,11 +710,6 @@ internal sealed class DragonArt : FrameworkElement
             targetPitch += (sidePitch - targetPitch) * Math.Abs(idle.Side);
         }
         if (idle.Nod > 0) targetPitch -= 0.42 * idle.Nod;
-        if (waveLift > 0)
-        {
-            targetYaw += (-0.32 - targetYaw) * waveLift;
-            targetPitch += (0.14 - targetPitch) * waveLift;
-        }
         if (pendantTarget is Point focus && surprise > 0)
         {
             Vector offset = focus - new Point(ArtWidth / 2, 116);
@@ -758,6 +738,7 @@ internal sealed class DragonArt : FrameworkElement
         eyeArtwork.SetHeadTurn(turn);
         backHairTurn.Matrix = turn.BackHairMatrix();
         faceFrontTurn.Matrix = turn.FeatureMatrix(new Point(525, 555), 32, 22, 0.14);
+        headShadowTurn.Matrix = new Matrix(1, 0, 0, 1, 7 * turn.Yaw, -5 * turn.Pitch);
         leftEarTurn.Matrix = turn.EarMatrix(false);
         rightEarTurn.Matrix = turn.EarMatrix(true);
         leftHornTurn.Matrix = turn.HornMatrix(false);
@@ -1050,20 +1031,19 @@ internal sealed class DragonArt : FrameworkElement
         source = Reverse(source, bodyPose.Matrix);
         Point head = Reverse(source, rig.Head.World.Matrix);
         Point torso = Reverse(source, rig.Torso.World.Matrix);
-        Point tuft = Reverse(head, cowlickPose.Matrix);
+        Point tuft = Reverse(Reverse(head, cowlickTurn.Matrix), cowlickPose.Matrix);
         if (Opaque(tuft) && CowlickMask.FillContains(tuft)) return Reaction.Cowlick;
-        if (PendantAvailable && pendant.Hit(head)) return Reaction.Brooch;
+        if (PendantAvailable && pendant.Hit(Reverse(head, pendantTurn.Matrix))) return Reaction.Brooch;
         var horn = RigArtwork.Get("horn-left");
-        if (horn.Hit(Reverse(head, rig.LeftHorn.Local.Matrix)) ||
-            horn.Hit(Reverse(Reverse(head, rig.RightHorn.Local.Matrix), RightHornPlacement))) return Reaction.Horn;
+        if (horn.Hit(Reverse(Reverse(head, leftHornTurn.Matrix), rig.LeftHorn.Local.Matrix)) ||
+            horn.Hit(Reverse(Reverse(Reverse(head, rightHornTurn.Matrix), rig.RightHorn.Local.Matrix), RightHornPlacement))) return Reaction.Horn;
         if (fringe.Hit(head, Sprite)) return Reaction.Head;
-        if (RigArtwork.Get("head").Hit(head)) return Reaction.Head;
+        if (RigArtwork.Get("head").Hit(Reverse(head, headShadowTurn.Matrix))) return Reaction.Head;
         var ear = RigArtwork.Get("ear-right");
-        if (LeftEarExposure.FillContains(head) && ear.Hit(LeftEarReflection.Transform(Reverse(head, leftEarPose.Matrix))))
+        if (LeftEarExposure.FillContains(head) && ear.Hit(LeftEarReflection.Transform(Reverse(Reverse(head, leftEarTurn.Matrix), leftEarPose.Matrix))))
             return Reaction.LeftEar;
-        if (ear.Hit(Reverse(head, rightEarPose.Matrix))) return Reaction.RightEar;
-        if (rightArmRig.HitHand(source)) return Reaction.Wave;
-        if (leftShoulder.Hit(head, Sprite) || rightShoulder.Hit(head, Sprite) || bodySkin.Hit(source) || rightArmRig.Hit(source)) return Reaction.Body;
+        if (ear.Hit(Reverse(Reverse(head, rightEarTurn.Matrix), rightEarPose.Matrix))) return Reaction.RightEar;
+        if (leftShoulder.Hit(head, Sprite) || rightShoulder.Hit(head, Sprite) || bodySkin.Hit(source)) return Reaction.Body;
         if (leftWing.Hit(torso) || rightWing.Hit(torso)) return Reaction.Wing;
         if (wingSpurs.Opacity > .15 && (WingSpur.FillContains(Reverse(torso, leftSpurPose.Matrix)) ||
             RightWingSpur.FillContains(Reverse(torso, rightSpurPose.Matrix)))) return Reaction.Wing;
@@ -1076,10 +1056,11 @@ internal sealed class DragonArt : FrameworkElement
 
     protected override void OnRender(DrawingContext dc) => dc.DrawDrawing(drawing);
 
-    private void AddExpressions(DrawingGroup pose)
+    private void AddExpressions(DrawingGroup pose, DrawingGroup faceFront)
     {
         var face = RigArtwork.Get("head");
         attackShadow.OpacityMask = new ImageBrush(face.Image);
+        attackShadow.Transform = headShadowTurn;
         var shadow = new LinearGradientBrush
         {
             MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 352), EndPoint = new Point(0, 579),
@@ -1097,7 +1078,7 @@ internal sealed class DragonArt : FrameworkElement
         glower.Children.Add(new GeometryDrawing(null, RoundPen("#54314E", 4.5), GlowerBrows));
         glower.Children.Add(new GeometryDrawing(null, RoundPen("#493043", 3.8),
             Shape("M 512,584 Q 526,587 540,583")));
-        pose.Children.Add(glower);
+        faceFront.Children.Add(glower);
     }
 
     private static Pen RoundPen(string color, double width) =>

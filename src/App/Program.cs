@@ -30,6 +30,7 @@ internal sealed class PetSettings
     public bool ShowQuota { get; set; } = true;
     public bool ShowReset { get; set; } = true;
     public int FrameRate { get; set; } = 120;
+    public bool HeadFollowsCursor { get; set; } = true;
     public int? X { get; set; }
     public int? Y { get; set; }
 

@@ -2,7 +2,7 @@ using System;
 
 namespace DragonPet;
 
-internal enum Reaction { None, Notice, Head, Body, Wing, Tail, Cowlick, Brooch, LeftEar, RightEar, Horn, TailFlame, TailHappy, Bonk, Wave }
+internal enum Reaction { None, Notice, Head, Body, Wing, Tail, Cowlick, Brooch, LeftEar, RightEar, Horn, TailFlame, TailHappy, Bonk }
 
 [Flags]
 internal enum PetParts { None = 0, Body = 1, Face = 2, Wings = 4, Tail = 8, Cowlick = 16,
@@ -58,7 +58,6 @@ internal sealed class ReactionTimeline
         Reaction.LeftEar => new(PetParts.LeftEar, 1.45),
         Reaction.RightEar => new(PetParts.RightEar, 1.45),
         Reaction.Horn => new(PetParts.Face | PetParts.Wings, HornDuration, WingsDuration: HornWingsDuration),
-        Reaction.Wave => new(PetParts.Body, 2.75),
         _ => default
     };
 

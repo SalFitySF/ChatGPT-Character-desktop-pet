@@ -30,9 +30,6 @@ internal sealed class CharacterRig
     internal Bone LeftHorn { get; }
     internal Bone RightHorn { get; }
     internal Bone TailRoot { get; }
-    internal Bone RightArm => rightArm;
-    internal Bone RightForearm => rightForearm;
-    internal double SleeveWindOffset => sleeve.Offset;
 
     private readonly Bone leftArm, rightArm, leftForearm, rightForearm;
     private readonly Bone leftThigh, rightThigh, leftShin, rightShin, leftFoot, rightFoot;
@@ -74,24 +71,23 @@ internal sealed class CharacterRig
     }
 
     internal void Pose(double time, double delta, double hop, double headTap, double wings, double wind,
-        double look = 0, double headShake = 0, double flinch = 0, IdlePose idle = default,
-        double rightArmLift = 0, double rightForearmWave = 0)
+        double look = 0, double headShake = 0, double flinch = 0, IdlePose idle = default)
     {
         double rhythm = Math.Sin(time * 2.1);
         double recovery = Math.Sin(time * 2.1 - .45);
         Pelvis.Pose(.16 * rhythm + .62 * hop);
         // Tuck the chin and yield through the waist, keeping the hem and feet planted.
         double nod = idle.Nod;
-        Torso.Pose(-.18 * recovery - 1.65 * hop + .6 * nod - 2.2 * rightArmLift, 28 * flinch + 9 * nod);
+        Torso.Pose(-.18 * recovery - 1.65 * hop + .6 * nod, 28 * flinch + 9 * nod);
         Head.Pose(.25 * rhythm + 1.7 * headTap + .80 * hop + 1.45 * look + headShake + idle.Tilt,
             17 * flinch + 27 * nod);
         LeftHorn.Pose(-.25 * wings);
         RightHorn.Pose(.25 * wings);
         TailRoot.Pose(0);
         leftArm.Pose(.42 * rhythm - 4.2 * hop);
-        rightArm.Pose(-.40 * recovery + 4.0 * hop - 48.0 * rightArmLift);
+        rightArm.Pose(-.40 * recovery + 4.0 * hop);
         leftForearm.Pose(.42 * recovery - 3.3 * hop);
-        rightForearm.Pose(-.46 * rhythm + 3.1 * hop - 68.0 * rightArmLift + rightForearmWave);
+        rightForearm.Pose(-.46 * rhythm + 3.1 * hop);
         leftThigh.Pose(-.95 * hop);
         rightThigh.Pose(1.04 * hop);
         leftShin.Pose(1.75 * hop);
@@ -130,13 +126,13 @@ internal sealed class CharacterRig
             double legWeight = (.22 + .7 * shoe) * underLeg;
             upper = Between(upper, Between(cloth, Between(left, right, farRight), legWeight), lower);
         }
-        // Only skin the viewer-left arm inside BodySkin; the viewer-right arm & wide sleeve use independent ArticulatedArm + Verlet cloth.
         double armHeight = Fade((point.Y - 697) / 96) * (1 - Fade((point.Y - 1000) / 92));
-        double arm = point.X < 525 ? Fade((525 - point.X - 69) / 103) * armHeight : 0;
+        double arm = Fade((Math.Abs(point.X - 525) - 69) / 103) * armHeight;
         if (arm > 0)
         {
-            Point shoulder = leftArm.World.Transform(point);
-            Point wrist = leftForearm.World.Transform(point);
+            bool left = point.X < 525;
+            Point shoulder = (left ? leftArm : rightArm).World.Transform(point);
+            Point wrist = (left ? leftForearm : rightForearm).World.Transform(point);
             upper = Between(upper, Between(shoulder, wrist, Fade((point.Y - 814) / 123)), arm);
         }
         if (sleeve.Offset != 0 || skirt.Offset != 0 || train.Offset != 0)

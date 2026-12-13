@@ -21,27 +21,6 @@
     "height": 844.3582417582418
   },
   {
-    "name": "arm-right",
-    "x": 572.064,
-    "y": 662.602,
-    "width": 182.730,
-    "height": 372.204
-  },
-  {
-    "name": "sleeve-right-front",
-    "x": 588.007,
-    "y": 747.222,
-    "width": 180.890,
-    "height": 259.378
-  },
-  {
-    "name": "sleeve-right-back",
-    "x": 608.855,
-    "y": 889.481,
-    "width": 239.756,
-    "height": 551.255
-  },
-  {
     "name": "ear-right",
     "x": 728,
     "y": 505
