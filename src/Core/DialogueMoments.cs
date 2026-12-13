@@ -146,4 +146,8 @@ internal static partial class PetDialogue
 
     internal static string Breeze(Random random, string previous) =>
         Pair(random, previous, "啊，风又从另一边吹回来了！", "（两手按住刘海，唯独漏掉了呆毛）");
+
+    internal static string FollowMode(Random random, string previous, bool headFollows) => headFollows
+        ? Pair(random, previous, "这样……就可以一直看着你工作了，嘿嘿", "跑到哪里去了呀，让我看看……")
+        : Pair(random, previous, "只要能够注视着你就够了……", "我不动就是了……");
 }

@@ -48,6 +48,7 @@ internal sealed class PetMenu : Window
     private PetSpeech speech;
     private string idleLine = "";
     private double nextIdleLineAt;
+    private double followCaptionHoldUntil;
     private bool replyDuringReaction;
     private double breezeAt, breezeCooldown;
     private int breezeDirection;
@@ -271,7 +272,7 @@ internal sealed class PetMenu : Window
         {
             replyDuringReaction = false;
             breezeDirection = 0;
-            nextIdleLineAt = 0;
+            if (MessageTime > followCaptionHoldUntil) nextIdleLineAt = 0;
             UpdateMessageCaption();
         }
         panelRoot.Opacity = 1;
@@ -399,6 +400,17 @@ internal sealed class PetMenu : Window
         SetIdleLine(PetDialogue.OnSubmit(Random.Shared, idleLine, outgoing), MessageTime);
         UpdateMessageCaption(outgoing);
         return outgoing;
+    }
+
+    internal void OnFollowModeChanged(bool headFollows)
+    {
+        if (messageEditor.Text.Length > 0) return;
+        double now = MessageTime;
+        replyDuringReaction = false;
+        revealWhileEditing = true;
+        SetIdleLine(PetDialogue.FollowMode(Random.Shared, idleLine, headFollows), now);
+        followCaptionHoldUntil = now + 8.0;
+        if (ShowsMessage && !IsClosing) UpdateMessageCaption();
     }
 
     internal void OnBreeze(double impulse)

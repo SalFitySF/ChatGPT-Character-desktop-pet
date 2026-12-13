@@ -701,6 +701,7 @@ internal sealed class PetWindow : Window
                 {
                     settings.HeadFollowsCursor = !settings.HeadFollowsCursor;
                     art.HeadFollowsCursor = settings.HeadFollowsCursor;
+                    menu.OnFollowModeChanged(settings.HeadFollowsCursor);
                     ScheduleSave();
                 }
                 else if (pressRegion == Reaction.Brooch && art.TakePendantLaunch() is { } launch)
