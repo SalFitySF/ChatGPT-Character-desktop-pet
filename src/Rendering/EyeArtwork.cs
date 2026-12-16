@@ -12,6 +12,8 @@ internal sealed class EyeArtwork
     private readonly TranslateTransform leftIrisOffset = new(), rightIrisOffset = new();
     private readonly TranslateTransform leftPupilOffset = new(), rightPupilOffset = new();
     private readonly MatrixTransform mirror;
+    private readonly MatrixTransform leftTurn = new(), rightTurn = new();
+    private readonly double spriteWidth;
     private readonly DrawingGroup normalLeft, normalRight;
     private readonly RotateTransform leftSpiralTurn, rightSpiralTurn;
 
@@ -24,6 +26,7 @@ internal sealed class EyeArtwork
 
     internal EyeArtwork(double spriteWidth)
     {
+        this.spriteWidth = spriteWidth;
         mirror = new MatrixTransform(-1, 0, 0, 1, spriteWidth, 0);
         var whites = RigArtwork.Get("eye-white");
         var lash = RigArtwork.Get("eyelash");
@@ -35,24 +38,24 @@ internal sealed class EyeArtwork
         var litReflection = new EllipseGeometry(new Point(454.55, 484.4), 7.77, 8.3);
         normalLeft = BuildIris(iris, pupil, leftIrisOffset, leftPupilOffset, reflection);
         normalRight = BuildIris(iris, pupil, rightIrisOffset, rightPupilOffset, reflection);
-        Blink = new BlinkArtwork(whites, Aperture, normalLeft, normalRight, mirror);
+        Blink = new BlinkArtwork(whites, Aperture, normalLeft, normalRight, mirror, leftTurn, rightTurn);
         var spiral = RigArtwork.Get("eye-dizzy");
         Point center = spiral.Bounds.Location + new Vector(spiral.Bounds.Width / 2, spiral.Bounds.Height / 2);
         leftSpiralTurn = new RotateTransform(0, center.X, center.Y);
         rightSpiralTurn = new RotateTransform(0, center.X, center.Y);
-        Dizzy.Children.Add(spiral.Draw(leftSpiralTurn));
-        Dizzy.Children.Add(new DrawingGroup { Transform = mirror, Children = { spiral.Draw(rightSpiralTurn) } });
+        Dizzy.Children.Add(new DrawingGroup { Transform = leftTurn, Children = { spiral.Draw(leftSpiralTurn) } });
+        Dizzy.Children.Add(new DrawingGroup { Transform = rightTurn, Children = { new DrawingGroup { Transform = mirror, Children = { spiral.Draw(rightSpiralTurn) } } } });
         var happy = RigArtwork.Get("eye-happy");
-        Happy.Children.Add(happy.Draw());
-        Happy.Children.Add(new DrawingGroup { Transform = mirror, Children = { happy.Draw() } });
+        Happy.Children.Add(new DrawingGroup { Transform = leftTurn, Children = { happy.Draw() } });
+        Happy.Children.Add(new DrawingGroup { Transform = rightTurn, Children = { new DrawingGroup { Transform = mirror, Children = { happy.Draw() } } } });
         var squeezed = RigArtwork.Get("eye-squeezed");
-        Squeezed.Children.Add(squeezed.Draw());
-        Squeezed.Children.Add(new DrawingGroup { Transform = mirror, Children = { squeezed.Draw() } });
-        Open.Children.Add(BuildEye(normalLeft, null));
-        Open.Children.Add(BuildEye(normalRight, mirror));
-        Glow.Children.Add(ThroughAperture(BuildIris(litIris, slit, leftIrisOffset, leftPupilOffset, litReflection)));
-        Glow.Children.Add(new DrawingGroup { Transform = mirror,
-            Children = { ThroughAperture(BuildIris(litIris, slit, rightIrisOffset, rightPupilOffset, litReflection)) } });
+        Squeezed.Children.Add(new DrawingGroup { Transform = leftTurn, Children = { squeezed.Draw() } });
+        Squeezed.Children.Add(new DrawingGroup { Transform = rightTurn, Children = { new DrawingGroup { Transform = mirror, Children = { squeezed.Draw() } } } });
+        Open.Children.Add(new DrawingGroup { Transform = leftTurn, Children = { BuildEye(normalLeft, null) } });
+        Open.Children.Add(new DrawingGroup { Transform = rightTurn, Children = { BuildEye(normalRight, mirror) } });
+        Glow.Children.Add(new DrawingGroup { Transform = leftTurn, Children = { ThroughAperture(BuildIris(litIris, slit, leftIrisOffset, leftPupilOffset, litReflection)) } });
+        Glow.Children.Add(new DrawingGroup { Transform = rightTurn, Children = { new DrawingGroup { Transform = mirror,
+            Children = { ThroughAperture(BuildIris(litIris, slit, rightIrisOffset, rightPupilOffset, litReflection)) } } } });
 
         DrawingGroup BuildEye(DrawingGroup irisLayer, Transform? transform)
         {
@@ -60,6 +63,12 @@ internal sealed class EyeArtwork
             if (transform is not null) eye.Transform = transform;
             return eye;
         }
+    }
+
+    internal void SetHeadTurn(HeadTurnPose turn)
+    {
+        leftTurn.Matrix = turn.EyeMatrix(false, spriteWidth);
+        rightTurn.Matrix = turn.EyeMatrix(true, spriteWidth);
     }
 
     private static DrawingGroup ThroughAperture(Drawing drawing) => new() { ClipGeometry = Aperture, Children = { drawing } };

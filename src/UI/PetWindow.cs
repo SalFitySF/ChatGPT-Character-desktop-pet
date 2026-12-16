@@ -60,6 +60,7 @@ internal sealed class PetWindow : Window
     public PetWindow(PetSettings settings)
     {
         this.settings = settings;
+        art.HeadFollowsCursor = settings.HeadFollowsCursor;
         Title = DisplayName;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -694,16 +695,26 @@ internal sealed class PetWindow : Window
         dragExpression.Release(artNow);
         if (!dragging)
         {
-            if (art.Trigger(pressRegion, artNow) && pressRegion == Reaction.Brooch && art.TakePendantLaunch() is { } launch)
+            if (art.Trigger(pressRegion, artNow))
             {
-                Point origin = art.PointToScreen(new Point());
-                Vector x = (art.PointToScreen(new Point(100, 0)) - origin) / 100;
-                Vector y = (art.PointToScreen(new Point(0, 100)) - origin) / 100;
-                var toScreen = new Matrix(x.X, x.Y, y.X, y.Y, origin.X, origin.Y);
-                var placement = launch.Placement;
-                placement.Append(toScreen);
-                fallingPendant = new FallingPendant(launch with { Placement = placement }, wallNow);
-                pendantGaze = fallingPendant.Gaze;
+                if (pressRegion == Reaction.Head)
+                {
+                    settings.HeadFollowsCursor = !settings.HeadFollowsCursor;
+                    art.HeadFollowsCursor = settings.HeadFollowsCursor;
+                    menu.OnFollowModeChanged(settings.HeadFollowsCursor);
+                    ScheduleSave();
+                }
+                else if (pressRegion == Reaction.Brooch && art.TakePendantLaunch() is { } launch)
+                {
+                    Point origin = art.PointToScreen(new Point());
+                    Vector x = (art.PointToScreen(new Point(100, 0)) - origin) / 100;
+                    Vector y = (art.PointToScreen(new Point(0, 100)) - origin) / 100;
+                    var toScreen = new Matrix(x.X, x.Y, y.X, y.Y, origin.X, origin.Y);
+                    var placement = launch.Placement;
+                    placement.Append(toScreen);
+                    fallingPendant = new FallingPendant(launch with { Placement = placement }, wallNow);
+                    pendantGaze = fallingPendant.Gaze;
+                }
             }
         }
         FinishDrag();
