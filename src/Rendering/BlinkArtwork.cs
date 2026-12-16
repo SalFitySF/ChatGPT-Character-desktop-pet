@@ -61,7 +61,7 @@ internal sealed class BlinkArtwork
     internal DrawingGroup Drawing { get; } = new() { Opacity = 0 };
 
     internal BlinkArtwork(RigArtwork.Plate whites, Geometry aperture, DrawingGroup leftIris,
-        DrawingGroup rightIris, Transform mirror)
+        DrawingGroup rightIris, Transform mirror, Transform leftTurn, Transform rightTurn)
     {
         poses = [new("eyelash", 405, sidePadding: 7), new("blink-lash-lowering", 397),
             new("blink-lash-half", 392), new("blink-lash-narrow", 389), new("blink-lash-closed", 388)];
@@ -73,13 +73,13 @@ internal sealed class BlinkArtwork
             ClipGeometry = aperture,
             Children = { new DrawingGroup { ClipGeometry = opening, Children = { whites.Draw(), iris } } }
         };
-        visibleEye.Children.Add(Eye(leftIris));
-        visibleEye.Children.Add(new DrawingGroup { Transform = mirror, Children = { Eye(rightIris) } });
+        visibleEye.Children.Add(new DrawingGroup { Transform = leftTurn, Children = { Eye(leftIris) } });
+        visibleEye.Children.Add(new DrawingGroup { Transform = rightTurn, Children = { new DrawingGroup { Transform = mirror, Children = { Eye(rightIris) } } } });
         Drawing.Children.Add(visibleEye);
         var lashes = new DrawingGroup();
         foreach (var pose in poses) lashes.Children.Add(pose.Lash);
-        Drawing.Children.Add(lashes);
-        Drawing.Children.Add(new DrawingGroup { Transform = mirror, Children = { lashes } });
+        Drawing.Children.Add(new DrawingGroup { Transform = leftTurn, Children = { lashes } });
+        Drawing.Children.Add(new DrawingGroup { Transform = rightTurn, Children = { new DrawingGroup { Transform = mirror, Children = { lashes } } } });
     }
 
     internal double Show(double closure, double visibility)
